@@ -1,5 +1,6 @@
 // EXP04: operator labels are ground truth; the two detectors share each complete P receipt.
 const OCCUPANCY_SEGMENT_MS = 30000;
+const OCCUPANCY_MIN_USABLE_SECONDS = 15;
 const OCCUPANCY_CHANNELS = ['monitor', 'neck', 'head'];
 const OCCUPANCY_RULE = Object.freeze({
     version: 'EXP04_LOAD_RATIO_FULL30_20261027_V1',
@@ -63,9 +64,11 @@ function occupancyTick(run, elapsed) {
     const segment = run.segments.at(-1);
     if (!segment || segment.reached || elapsed - segment.start_ms < OCCUPANCY_SEGMENT_MS) return false;
     segment.reached = true;
-    if (segment.role === 'post_empty') run.completed.push(segment.paired_pose);
+    segment.qualified = occupancySegmentQuality(run, segment).usable >= OCCUPANCY_MIN_USABLE_SECONDS;
+    if (segment.role === 'post_empty' && segment.qualified) run.completed.push(segment.paired_pose);
     occupancyEvent(run, 'segment_30s', segment.start_ms + OCCUPANCY_SEGMENT_MS,
-        { segment_id: segment.id, observed_elapsed_ms: elapsed, role: segment.role, completed: [...run.completed] });
+        { segment_id: segment.id, observed_elapsed_ms: elapsed, role: segment.role,
+            qualified: segment.qualified, completed: [...run.completed] });
     return true;
 }
 
@@ -92,7 +95,7 @@ function occupancyMark(run, actual, elapsed, source = 'state_button') {
     const expected = String(run.completed.length + 1);
     let role = 'out_of_order', paired_pose = null;
     if (actual === expected) role = 'pose';
-    else if (actual === 'empty' && previous?.role === 'pose' && previous.reached && previous.actual === expected) {
+    else if (actual === 'empty' && previous?.role === 'pose' && previous.qualified && previous.actual === expected) {
         role = 'post_empty'; paired_pose = previous.actual;
     }
     const segment = { id: run.segments.length + 1, actual, role, paired_pose, start_ms: elapsed, marked_at: button.timestamp_iso, reached: false };
@@ -127,12 +130,22 @@ function occupancyNext(run) {
     if (!run) return '先按開始高度測試，再以姿勢一躺下並按「姿勢一」記錄30秒。';
     if (run.completed.length === 5) return '5／5完成，請按「結束本高度測試」。';
     const s = run.segments.at(-1);
+    if (s?.reached && !s.qualified) return '本段30秒內可用資料不足15筆；請中止並重新確認高度，補測本姿勢及離枕段。';
     if (s?.role === 'pose') return s.reached ? '已達30秒；完全離枕時按「離開枕頭」。' : `維持姿勢${s.actual}，滿30秒後離枕。`;
     if (s?.role === 'post_empty' && !s.reached) return '保持離枕滿30秒，才計入本姿勢完成。';
     return `下一個：姿勢${run.completed.length + 1}躺枕30秒，再離枕30秒。`;
 }
 
-// Bins start at each operator label, never reuse an earlier receipt, and split at 30s.
+const occupancyRowUsable = row => ['VALID', 'HELD'].includes(row.validity);
+
+function occupancySegmentQuality(run, segment, rows = occupancySecondRows(run)) {
+    const formal = rows.filter(row => row.segment_id === segment.id && row.window === 'FORMAL' && row.interval_duration_ms === 1000);
+    return { fresh: formal.filter(row => row.validity === 'VALID').length,
+        held: formal.filter(row => row.validity === 'HELD').length,
+        usable: formal.filter(occupancyRowUsable).length };
+}
+
+// Carry only within one operator-labelled segment; raw run.samples remain unchanged.
 function occupancySecondRows(run) {
     const rows = [];
     const ranges = run.segments.map(s => ({ ...s, end_ms: s.end_ms ?? run.duration_ms }));
@@ -140,18 +153,30 @@ function occupancySecondRows(run) {
     if (first > 0) ranges.unshift({ id: '', actual: 'unknown', role: 'unlabelled', start_ms: 0, end_ms: first });
     let cursor = 0;
     for (const s of ranges) {
+        let previousValid = null;
         for (let t = s.start_ms, second = 1; t < s.end_ms; t += 1000, second++) {
             const end = Math.min(t + 1000, s.end_ms), samples = [];
             while (cursor < run.samples.length && run.samples[cursor].elapsed_ms < t) cursor++;
             while (cursor < run.samples.length && run.samples[cursor].elapsed_ms < end) samples.push(run.samples[cursor++]);
             const last = samples.at(-1);
+            for (const sample of samples) {
+                if (sample.validity === 'VALID') previousValid = sample;
+                else if (sample.validity === 'INVALID_BASELINE') previousValid = null;
+            }
+            const held = last?.validity !== 'VALID' && previousValid && s.id;
+            const value = held ? previousValid : last;
             rows.push({ segment_id: s.id, actual: s.actual, role: s.role, segment_second: second,
                 interval_start_ms: t, interval_end_ms: end, interval_duration_ms: end - t,
-                window: !s.id ? 'UNLABELLED' : second <= 30 ? 'FORMAL' : 'EXTENSION',
                 segment_time_complete: Boolean(s.reached), sample_count: samples.length,
                 valid_sample_count: samples.filter(e => e.validity === 'VALID').length,
-                validity: 'MISSING', ...last,
-                segment_elapsed_s: ((last?.elapsed_ms ?? t) - s.start_ms) / 1000 });
+                validity: 'MISSING', ...value,
+                ...(held ? { validity: 'HELD', elapsed_ms: t,
+                    raw_validity: last?.validity ?? 'MISSING', raw_sample: last ?? null,
+                    source_elapsed_ms: value.elapsed_ms,
+                    source_segment_second: (value.elapsed_ms - s.start_ms) / 1000 } : {}),
+                // Sample identity must not move a carried value back into its source bin.
+                window: !s.id ? 'UNLABELLED' : second <= 30 ? 'FORMAL' : 'EXTENSION',
+                segment_elapsed_s: ((held ? t : last?.elapsed_ms ?? t) - s.start_ms) / 1000 });
         }
     }
     return rows;
@@ -165,5 +190,6 @@ function occupancySnapshot(run, elapsed) {
 
 if (typeof module !== 'undefined' && module.exports) module.exports = {
     OCCUPANCY_RULE, occupancyKpa, occupancyDetect, createOccupancyRun, occupancyTick, occupancyMark,
-    occupancyStop, occupancyRecordPressure, occupancyNext, occupancySecondRows, occupancySnapshot
+    occupancyStop, occupancyRecordPressure, occupancyNext, occupancySecondRows, occupancySnapshot,
+    OCCUPANCY_MIN_USABLE_SECONDS, occupancyRowUsable, occupancySegmentQuality
 };

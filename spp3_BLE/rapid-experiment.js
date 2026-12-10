@@ -46,6 +46,7 @@ function createRapidExperiment(root, options) {
           <button type="button" class="primary" data-rapid="start" disabled>開始記錄 20 秒</button>
           <button type="button" data-rapid="stop" hidden>提前結束</button>
           <button type="button" class="primary" data-rapid="finish" hidden>完成本輪</button>
+          <button type="button" data-rapid="retry" disabled>重新測試本輪</button>
           <button type="button" data-rapid="export" disabled>儲存CSV、結果總覽與壓力曲線</button>
         </div>
         <p data-rapid="status" role="status" aria-live="polite"></p>
@@ -68,7 +69,8 @@ function createRapidExperiment(root, options) {
           <div class="rapid-detail-body">
             <p class="pressure-field-hint"><strong>開始前必須完成同一位受測者的姿勢一、姿勢五校正，並等待裝置確認兩組分類校正基準。</strong>無歷史與有歷史模型都需要這兩組基準；缺少任一組時無法開始測試。換人須重新校正。</p>
             <p class="pressure-field-hint">兩種睡姿皆固定使用姿勢一校正高度。先儲存校正總覽，再請受試者離枕。裝置會逐顆抽乾氣囊，再充氣恢復開機高度；完成後才能套用姿勢一高度。全程請保持離枕。</p>
-            <p class="pressure-field-hint">儲存逐秒分類CSV、壓力與分類事件CSV、結果總覽SVG及每輪壓力曲線PNG。壓力與分類保留各自時間；兩模型使用的ADC保存在分類列。重測新增輪次，離開或重新整理前請先儲存。</p>
+            <p class="pressure-field-hint">本輪結束後可按「重新測試本輪」，保留原資料並選回同一姿勢。請先離枕、重新勾選確認，再於躺下時按「開始記錄20秒」。重測另增輪次，不覆蓋原輪，也不重新充放氣。</p>
+            <p class="pressure-field-hint">依姿勢一／姿勢五分別儲存CSV、結果總覽及每輪壓力曲線；檔名不含時間戳記。再次儲存會先確認更新同名檔，重測另增輪次，輪次編號沿用本頁整體順序。壓力與分類保留各自時間；離開或重新整理前請先儲存。不同實驗批次請選不同資料夾。</p>
           </div>
         </details>`;
     const records = section.querySelector('[data-rapid-disclosure="records"]');
@@ -185,6 +187,8 @@ function createRapidExperiment(root, options) {
         return Boolean(preparedKey && preparedKey === key() && c?.valid && connected() && !options.getSystemState().autoHeightPossible && state.ready &&
             state.head === c.record.anchors['1'].head && state.neck === c.record.anchors['1'].neck);
     };
+    const canRetry = () => Boolean(current && current.subject === info()?.subject && !current.recording &&
+        !busy && !pending && !calibration.isBusy() && fixedReady());
     n('reset').addEventListener('click', () => {
         if (locked()) return;
         drained = null; preparedKey = overviewKey = firmwareProfile = ''; firmwareAnchors = {};
@@ -277,26 +281,53 @@ function createRapidExperiment(root, options) {
         current.awaitingConfirmation = false;
         message = '本輪已確認。請先離枕，再選另一個姿勢或重新測試。'; calibration.refresh();
     });
-    const comparison = () => ({ title: `${options.simulated ? '模擬資料｜' : ''}${info().subject}｜實驗03雙模型20秒結果`,
+    n('retry').addEventListener('click', () => {
+        if (!canRetry()) return;
+        pose = current.pose;
+        current.awaitingConfirmation = false;
+        current = null;
+        n('empty').checked = false;
+        message = `已準備重測姿勢${pose === '1' ? '一' : '五'}，原輪資料保留。請先離枕並重新勾選確認，再於躺下時按「開始記錄20秒」；將新增一輪。`;
+        calibration.refresh();
+    });
+    const comparison = (records) => ({ title: `${options.simulated ? '模擬資料｜' : ''}${info().subject}｜姿勢${records[0].pose === '1' ? '一' : '五'}｜實驗03雙模型20秒結果`,
         details: [comfortProfileText(info().record?.profile), '起點：頭部接觸枕頭時按開始；秒數按Web接收時間分組。',
             'Group1＝姿勢1、2；Group2＝姿勢3、4、5。暖機／無效／缺資料皆不填入舊結果。',
             '20秒結束不代表分類完整；完整逐秒結果、機率與裝置序號請查看CSV。'],
-        sections: [{ title: '所有測試輪次', headers: ['姿勢／輪次／模型', '3 秒', '5 秒', '10 秒', '15 秒', '20 秒', '狀態'], widths: [185, 130, 130, 130, 130, 130, 180],
-            rows: subjectRuns().flatMap((r, i) => ['staticModel', 'historyModel'].map(kind => [`姿勢${r.pose}／${i + 1}／${kind === 'staticModel' ? '無歷史' : '有歷史'}`,
+        sections: [{ title: '本姿勢測試輪次', headers: ['姿勢／輪次／模型', '3 秒', '5 秒', '10 秒', '15 秒', '20 秒', '狀態'], widths: [185, 130, 130, 130, 130, 130, 180],
+            rows: records.flatMap(r => ['staticModel', 'historyModel'].map(kind => [`姿勢${r.pose}／${subjectRuns().indexOf(r) + 1}／${kind === 'staticModel' ? '無歷史' : '有歷史'}`,
                 ...RAPID_CHECKPOINTS.map(second => cell(r, second, kind)), r.status])) }] });
     function subjectRuns() { return runs.filter(r => r.subject === info()?.subject); }
     n('export').addEventListener('click', async () => {
         if (locked() || !info()?.folder) return;
         busy = true; render();
         try {
-            const c = info(), name = `${c.subject}_03_${Date.now()}`, records = subjectRuns(), csv = rapidCsvFiles(records);
-            await writeRapidFile(c.folder, name + '_逐秒分類.csv', csv.seconds);
-            await writeRapidFile(c.folder, name + '_壓力與分類事件.csv', csv.events);
-            for (let i = 0; i < records.length; i++) {
-                await writeRapidFile(c.folder, `${name}_輪次${String(i + 1).padStart(2, '0')}_壓力曲線.png`, await rapidPressurePng(records[i], i));
+            const c = info(), records = subjectRuns(), batches = rapidExportBatches(records, c.subject);
+            if (!batches.length) { message = '尚無測試資料可儲存。'; return; }
+            const permission = { mode: 'readwrite' };
+            if (await c.folder.queryPermission(permission) !== 'granted' && await c.folder.requestPermission(permission) !== 'granted') {
+                throw new Error('未取得寫入權限，請重新選擇儲存資料夾');
             }
-            if (!(await saveComfortImage(c.folder, name + '_結果總覽.svg', comparison()))) throw new Error('結果總覽未儲存');
-            message = `已儲存2份CSV、結果總覽SVG及${records.length}張壓力曲線PNG。`;
+            const existing = [];
+            for (const batch of batches) for (const name of batch.names) {
+                try { await c.folder.getFileHandle(name); existing.push(name); }
+                catch (e) { if (e.name !== 'NotFoundError') throw e; }
+            }
+            if (existing.length && !window.confirm(`以下同名檔案將更新為本頁資料，是否覆蓋？不同實驗批次請取消並另選資料夾。\n${existing.join('\n')}`)) {
+                message = '已取消儲存，原檔與本頁資料保留。'; return;
+            }
+            const files = [];
+            for (const batch of batches) {
+                const csv = rapidCsvFiles(batch.entries.map(e => e.run));
+                files.push([batch.names[0], csv.seconds], [batch.names[1], csv.events],
+                    [batch.names[2], buildComfortImage(comparison(batch.entries.map(e => e.run)))]);
+                for (let i = 0; i < batch.entries.length; i++) {
+                    const e = batch.entries[i];
+                    files.push([batch.names[i + 3], await rapidPressurePng(e.run, e.index)]);
+                }
+            }
+            for (const [name, content] of files) await writeRapidFile(c.folder, name, content);
+            message = `已依${batches.length}種姿勢儲存${batches.length * 2}份CSV、${batches.length}份結果總覽SVG及${records.length}張壓力曲線PNG。`;
         } catch (e) { message = `儲存未完成：${e.message}。本頁資料仍保留，可重試；請勿只依部分檔案判定已全部儲存。`; }
         finally { busy = false; render(); }
     });
@@ -308,6 +339,7 @@ function createRapidExperiment(root, options) {
         n('abort').hidden = !busy || pending?.family !== 'EXP02';
         n('fixed').textContent = c?.valid ? `固定高度：姿勢一　Head ${c.record.anchors['1'].head} cm／Neck ${c.record.anchors['1'].neck} cm · ${ready ? '已到位' : '尚未準備或待確認'}` : '固定高度：尚未準備';
         n('start').disabled = locked() || !ready || !n('empty').checked || !pressureFresh();
+        n('retry').disabled = !canRetry();
         n('empty').disabled = locked() || !ready;
         section.querySelectorAll('[data-rapid-pose]').forEach(b => { b.disabled = locked(); b.setAttribute('aria-pressed', String(b.dataset.rapidPose === pose)); });
         n('stop').hidden = !current?.recording;

@@ -23,7 +23,9 @@ function occupancyCsvFiles(runs) {
             const output = { timestamp: occupancyLocalTime(row.received_at), actual_state: occupancyLabel(row.actual),
                 segment_second: row.segment_elapsed_s.toFixed(3),
                 monitor_result: decision(row.monitor_result), majority_result: decision(row.majority_result),
-                data_status: row.validity === 'VALID' ? '有效' : row.validity === 'MISSING' ? '缺資料' : '無效',
+                data_status: row.validity === 'HELD'
+                    ? `沿用上一筆（原狀態:${row.raw_validity}；來源段秒:${row.source_segment_second.toFixed(3)}）`
+                    : row.validity === 'VALID' ? '有效' : row.validity === 'MISSING' ? '缺資料' : '無效',
                 record_phase: row.window === 'FORMAL' ? '本段30秒內' : '30秒後等待' };
             for (const ch of OCCUPANCY_CHANNELS) {
                 output[ch + '_kpa'] = row[ch + '_kpa'];
@@ -44,19 +46,22 @@ function occupancyReport(runs, subject) {
             `規則：${OCCUPANCY_RULE.version}；全30人refit候選，三顆多數決待驗證。`,
             '姿勢一 M/N/H：0.48 / 0.27 / 0.45；姿勢五：0.63 / 0.75 / 0.67。',
             '比值＝目前kPa／個人對應高度LOAD kPa；>=門檻判有人，至少2/3判多數有人。',
-            'CSV時間為電腦本機接收時間；缺資料時間留空，不作空枕。完整標記時間與校正規則隨本圖保存。',
-            '正確/有效以各段前30秒的最後一筆新資料逐秒計數；等待與缺資料不進分母。'],
+            '每段30秒且至少15筆可用（新值＋沿用）才通過；沿用只限同段，不跨躺離枕或高度。',
+            'CSV時間為原讀值接收時間；沿用列保留來源時間，data_status標記原狀態及來源段秒。',
+            '正確/可用含沿用值，不等於新量測準確率；新值正確率另列於括號，等待與未補值不進分母。'],
         sections: runs.map((r, i) => {
             const rows = occupancySecondRows(r);
             return { title: `第${i + 1}輪｜姿勢${r.group}高度 H ${r.head} / N ${r.neck} cm｜${r.status}｜${r.completed.length}/5｜${occupancyLocalTime(r.startedAt)}`,
-                headers: ['段／實際狀態', '角色', '總秒數', '額外秒數', '滿30秒', '有效秒格', 'Monitor正確/有效', '多數決正確/有效'],
+                headers: ['段／實際狀態', '角色', '總秒數', '額外秒數', '段完成', '新值＋沿用', 'Monitor正確/可用', '多數決正確/可用'],
                 widths: [160, 165, 100, 100, 100, 120, 180, 180],
                 rows: r.segments.map(s => [`${s.id}／${occupancyLabel(s.actual)}`, s.role,
-                    ((s.end_ms - s.start_ms) / 1000).toFixed(1), (s.extension_ms / 1000).toFixed(1), s.reached ? '是' : '否',
-                    `${rows.filter(row => row.segment_id === s.id && row.window === 'FORMAL' && row.validity === 'VALID').length}/30`,
+                    ((s.end_ms - s.start_ms) / 1000).toFixed(1), (s.extension_ms / 1000).toFixed(1), s.qualified ? '通過' : s.reached ? '不足15筆' : '未滿30秒',
+                    `${occupancySegmentQuality(r, s, rows).fresh}＋${occupancySegmentQuality(r, s, rows).held}／30`,
                     ...['monitor_result', 'majority_result'].map(kind => {
-                        const valid = rows.filter(row => row.segment_id === s.id && row.window === 'FORMAL' && row.validity === 'VALID');
-                        return `${valid.filter(row => row[kind] === (s.actual === 'empty' ? 0 : 1)).length}/${valid.length}`;
+                        const valid = rows.filter(row => row.segment_id === s.id && row.window === 'FORMAL' && row.interval_duration_ms === 1000 && occupancyRowUsable(row));
+                        const fresh = valid.filter(row => row.validity === 'VALID');
+                        const correct = list => list.filter(row => row[kind] === (s.actual === 'empty' ? 0 : 1)).length;
+                        return `${correct(valid)}/${valid.length}（${correct(fresh)}/${fresh.length}）`;
                     })]) };
         }) };
 }
@@ -66,9 +71,12 @@ async function occupancyReportSvg(runs, subject, events) {
     const doc = new DOMParser().parseFromString(image, 'image/svg+xml');
     const metadata = doc.createElementNS('http://www.w3.org/2000/svg', 'metadata');
     metadata.setAttribute('id', 'exp04-records');
-    metadata.textContent = JSON.stringify({ schema: 'EXP04_OCCUPANCY_V3',
+    metadata.textContent = JSON.stringify({ schema: 'EXP04_OCCUPANCY_V4_HOLD',
+        missing_policy: 'same-segment last valid receipt; HELD is imputed, not a new measurement',
+        minimum_usable_seconds: OCCUPANCY_MIN_USABLE_SECONDS,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        runs: runs.map(({ samples, ...record }) => record), events });
+        runs: runs.map(run => { const { samples, ...record } = run;
+            return { ...record, held_rows: occupancySecondRows(run).filter(row => row.validity === 'HELD') }; }), events });
     doc.documentElement.append(metadata);
     return new Blob([new XMLSerializer().serializeToString(doc)], { type: 'image/svg+xml;charset=utf-8' });
 }

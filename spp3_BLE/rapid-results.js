@@ -94,6 +94,15 @@ function rapidCsvFiles(runs) {
     };
 }
 
+function rapidExportBatches(runs, subject) {
+    return ['1', '5'].map(pose => {
+        const entries = runs.map((run, index) => ({ run, index })).filter(e => e.run.pose === pose);
+        const name = `${entries.some(e => e.run.dataOrigin === 'SIMULATED') ? 'SIMULATED_' : ''}${subject}_03_姿勢${pose === '1' ? '一' : '五'}`;
+        return { name, entries, names: [name + '_逐秒分類.csv', name + '_壓力與分類事件.csv', name + '_結果總覽.svg',
+            ...entries.map(e => `${name}_輪次${String(e.index + 1).padStart(2, '0')}_壓力曲線.png`)] };
+    }).filter(batch => batch.entries.length);
+}
+
 function rapidPressureDatasets(run) {
     return ['monitor', 'neck', 'head'].map((ch, i) => {
         const data = []; let lastMs = null;
@@ -134,5 +143,5 @@ async function writeRapidFile(folder, name, content) {
 
 if (typeof module !== 'undefined' && module.exports) module.exports = {
     RAPID_DURATION_MS, RAPID_CHECKPOINTS, RAPID_BASE_COLUMNS, RAPID_RESULT_COLUMNS,
-    rapidSecondRows, rapidModelValues, rapidDisplayModelValues, rapidCompleteness, rapidCsvFiles, rapidPressureDatasets, writeRapidFile
+    rapidSecondRows, rapidModelValues, rapidDisplayModelValues, rapidCompleteness, rapidCsvFiles, rapidPressureDatasets, writeRapidFile, rapidExportBatches
 };

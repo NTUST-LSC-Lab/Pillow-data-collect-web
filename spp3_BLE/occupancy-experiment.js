@@ -3,7 +3,7 @@ function createOccupancyExperiment(root, options) {
     const now = () => performance.now(), height = options.heightControl;
     const connected = () => Boolean(options.getSystemState().connected);
     let calibration, busy = false, exporting = false, pending = null, armed = null, current = null, latest = null;
-    let message = '依序完成姿勢一、姿勢五校正，儲存校正總覽後保留姿勢五高度。';
+    let message = '依序完成姿勢一、姿勢五校正並儲存校正總覽；之後可自由選擇先測哪組高度。';
     let lastPoll = -Infinity, profileSent = '', chart = null, audio = null, viewedId = '';
     const sessions = new Map(), runs = [], events = [];
     const view = document.getElementById('comfortExperimentTemplate').content.firstElementChild.cloneNode(true);
@@ -42,6 +42,7 @@ function createOccupancyExperiment(root, options) {
           <label class="occupancy-confirm"><input type="checkbox" data-occ="empty"> 高度切換／補測前：已確認頭頸完全離枕</label>
           <div class="comfort-buttons">
             <button type="button" data-occ="switch" disabled>抽乾並設定姿勢一高度</button>
+            <button type="button" data-occ="switch5" disabled>抽乾並設定姿勢五高度</button>
             <button type="button" data-occ="recheck" disabled>重新確認目前高度，準備補測</button>
           </div>
         </div>
@@ -53,17 +54,17 @@ function createOccupancyExperiment(root, options) {
           <div class="occupancy-detail-body">
             <label class="occupancy-run-picker">查看輪次 <select data-occ="view-run" aria-label="查看高度測試輪次"></select></label>
             <div class="pressure-chart-wrap"><canvas data-occ="chart" aria-label="本高度測試輪次的三通道壓力曲線"></canvas></div>
-            <div class="comfort-trial-table"><table><thead><tr><th>段／實際狀態</th><th>順序</th><th>秒數</th><th>30秒完成</th><th>正式有效秒格</th></tr></thead><tbody data-occ="segments"></tbody></table></div>
-            <p class="pressure-field-hint">匯出目前高度CSV：分段30秒＋連續紀錄。儲存全部結果：依高度分開CSV、壓力PNG及總覽SVG，包含補測。時間完成不代表有30筆有效資料；離開或重新整理前請先儲存。</p>
+            <div class="comfort-trial-table"><table><thead><tr><th>段／實際狀態</th><th>順序</th><th>秒數</th><th>段完成</th><th>可用秒格（新值＋沿用）</th></tr></thead><tbody data-occ="segments"></tbody></table></div>
+            <p class="pressure-field-hint">每段記錄30秒，至少15筆可用資料（新值＋沿用）才通過。沒有資料時沿用同段上一筆有效值，CSV會標記來源；尚無首筆則等待，不跨段補值。匯出目前高度CSV：分段30秒＋連續紀錄。儲存全部結果另含PNG、SVG；離開或重新整理前請先儲存。</p>
           </div>
         </details>
         <details class="occupancy-disclosure"><summary>操作說明與固定偵測規則</summary>
           <div class="occupancy-detail-body">
-            <p>校正一 → 校正五 → 姿勢五高度測試 → 抽乾並設定姿勢一高度 → 姿勢一高度測試 → 儲存結果。</p>
+            <p>校正一 → 校正五 → 儲存校正總覽 → 自選高度測試順序。可直接測姿勢五高度；先測姿勢一時，須離枕並按「抽乾並設定姿勢一高度」。切回姿勢五使用對應按鈕，核對到位後再開始。</p>
             <p>按開始高度測試只啟用按鈕；頭頸開始承載時按「姿勢一」，才開始記錄。完全離枕後按「離開枕頭」，滿30秒再以姿勢二躺下並按對應按鈕，依序至姿勢五。分段CSV每段只收30秒；連續CSV與判定持續到結束。睡姿按鈕提供人工label，不改高度或偵測結果。</p>
             <p data-occ="rule"></p>
             <p>目前kPa ÷ 對應高度的有人校正kPa ≥ 門檻，該通道判有人；三顆至少兩票判有人。兩規則使用同一筆完整有效壓力。</p>
-            <p>門檻為全30人refit候選，三顆多數決待實驗驗證；本輪不調參。無效或缺資料不作空枕，正式30秒與延續時間分開保存。</p>
+            <p>門檻為全30人refit候選，三顆多數決待實驗驗證；本輪不調參。無效或缺資料沿用同段上一筆有效值，無首筆或校正無效則不補值；沿用不是新量測。正式30秒與延續時間分開保存。</p>
           </div>
         </details>
         <button type="button" data-occ="reset" hidden>重新建立此受測者校正</button>`;
@@ -84,7 +85,8 @@ function createOccupancyExperiment(root, options) {
         return prev && prev.status !== 'COMPLETED' && prev.completed.length < 5 ? prev.completed : [];
     };
     const selectedRun = () => subjectRuns().find(r => r.id === viewedId) || subjectRuns().at(-1);
-    const groupNow = () => armed?.group || (recording() ? current.group : ['1', 'done'].includes(session()?.phase) ? '1' : '5');
+    const groupNow = () => armed?.group || (recording() ? current.group : session()?.phase || '5');
+    const bothGroupsDone = () => ['1', '5'].every(g => groupRuns(g).some(r => r.status === 'COMPLETED'));
     const fresh = () => connected() && latest && now() >= latest.receivedMonotonicMs && now() - latest.receivedMonotonicMs < 3000;
     const baselineValid = () => info()?.valid && ['1','5'].every(g =>
         OCCUPANCY_CHANNELS.every(ch => occupancyKpa(info().record.anchors[g].pressure[ch + '_adc'], ch) > 0));
@@ -92,6 +94,10 @@ function createOccupancyExperiment(root, options) {
         const c = info(), s = session(), state = height.getState();
         return Boolean(baselineValid() && s?.confirmed === group && connected() && !options.getSystemState().autoHeightPossible &&
             state.ready && state.head === c.record.anchors[group].head && state.neck === c.record.anchors[group].neck);
+    }
+    function canSwitch(group) {
+        return ['1', '5'].includes(group) && !locked() && !calibration.isBusy() && connected() &&
+            Boolean(session()) && baselineValid() && n('empty').checked && !ready(group);
     }
     function log(type, details = {}, s = session()) {
         events.push({ event_type: type, timestamp_iso: new Date().toISOString(), monotonic_ms: now(),
@@ -120,7 +126,7 @@ function createOccupancyExperiment(root, options) {
     calibration = createComfortExperiment(view, {
         ...options, calibrationOnly: true, experimentId: '04', folderId: 'ipillow-experiment-04', isLocked: locked,
         formatTimestamp: occupancyLocalTime,
-        calibrationHint: '儲存校正總覽後保留姿勢五高度，開始第一組測試。',
+        calibrationHint: '儲存校正總覽後可直接測姿勢五高度；若先測姿勢一，請先離枕並抽乾設定姿勢一高度。',
         canCalibrate: pose => !subjectRuns().length && (pose === '1' ? !info()?.record?.anchors['1'] : Boolean(info()?.record?.anchors['1'])),
         beforeCalibrationPrepare: async cal => {
             const pk = JSON.stringify([cal.subject, cal.profile]);
@@ -134,8 +140,8 @@ function createOccupancyExperiment(root, options) {
             if (!baselineValid()) { message = '三通道校正kPa須大於0，請檢查校正壓力。'; return; }
             const c = info(), k = key();
             if (!sessions.has(k)) sessions.set(k, { id: 'E04-' + Date.now(), subject: c.subject,
-                calibration: JSON.parse(JSON.stringify(c.record.anchors)), phase: '5', confirmed: '5', switchVerified: false });
-            message = '校正總覽已儲存。保留姿勢五高度，按第一組開始按鈕，再以姿勢一躺下並按「姿勢一」記錄。';
+                calibration: JSON.parse(JSON.stringify(c.record.anchors)), phase: '5', confirmed: '5' });
+            message = '校正總覽已儲存。可直接開始姿勢五高度測試；也可確認離枕，先抽乾並設定姿勢一高度再測，不需先完成姿勢五高度。';
             log('calibration_frozen');
         },
         onChange: () => { if (calibration) render(); }
@@ -164,7 +170,9 @@ function createOccupancyExperiment(root, options) {
             stop('STATE_CHANGED', '高度、連線或個人資料變更，已保留部分資料並中止；確認後另開補測輪次。'); return;
         }
         if (recording() && occupancyTick(current, now() - current.start)) {
-            message = '本段30秒已完成；等待下一個標記，連續紀錄與判定仍持續。';
+            message = current.segments.at(-1).qualified
+                ? '本段30秒且至少15筆可用資料已完成；等待下一個標記，連續紀錄持續。'
+                : '本段已滿30秒，但可用資料不足15筆；請中止並重新確認高度，補測本姿勢及離枕段。';
             beep();
         }
     }
@@ -177,9 +185,7 @@ function createOccupancyExperiment(root, options) {
         n('empty').checked = false; message = text; render();
     }
     function canStart(group) {
-        const s = session();
-        const phaseOkay = group === '5' ? ['5','switch'].includes(s?.phase) : ['1','done'].includes(s?.phase) && s?.switchVerified;
-        return !locked() && !calibration.isBusy() && phaseOkay && ready(group) && fresh() &&
+        return !locked() && !calibration.isBusy() && ready(group) && fresh() &&
             occupancyDetect(latest, info().record.anchors[group], group).validity === 'VALID';
     }
     section.querySelectorAll('[data-occ-start]').forEach(button => button.addEventListener('click', () => {
@@ -211,15 +217,17 @@ function createOccupancyExperiment(root, options) {
         if (previous && !reached && previous.reached) beep();
         const s = current.segments.at(-1);
         message = s.role === 'out_of_order' ? '已照實記錄；操作順序不符，請依下一步提示補測。'
-            : s.reached ? '同一狀態已達30秒，計時不重置；連續紀錄持續。' : '已標記實際狀態；請維持至30秒提示。';
+            : s.reached ? occupancyNext(current) : '已標記實際狀態；請維持至30秒提示。';
         render();
     }));
     n('finish').addEventListener('click', () => {
         tick();
         if (!recording() || current.completed.length !== 5) return;
         occupancyStop(current, now() - current.start, 'COMPLETED');
-        session().phase = current.group === '5' ? 'switch' : 'done'; n('empty').checked = false;
-        message = current.group === '5' ? '姿勢五高度5／5完成。確認受測者離枕後，抽乾並設定姿勢一高度。' : '兩組高度測試完成，請儲存結果。';
+        session().phase = current.group; n('empty').checked = false;
+        const other = current.group === '5' ? '一' : '五';
+        message = bothGroupsDone() ? '兩組高度測試完成，請儲存結果。'
+            : `姿勢${poseNames[current.group]}高度5／5完成。可先儲存，再確認離枕，按「抽乾並設定姿勢${other}高度」繼續另一組。`;
         calibration.refresh();
     });
     n('abort').addEventListener('click', () => {
@@ -227,13 +235,13 @@ function createOccupancyExperiment(root, options) {
         if (busy) { if (session()) session().confirmed = null; fail('操作者中止；重新確認狀態後再準備。'); log('operator_abort'); }
         stop('ABORTED', '已中止並保留部分資料。確認狀態後補測，不自動續接。');
     });
-    n('switch').addEventListener('click', () => {
-        if (locked() || !connected() || !n('empty').checked || session()?.phase !== 'switch') return;
-        const s = session(), k = key(); s.confirmed = null; s.switchVerified = false; n('empty').checked = false;
+    function switchHeight(group) {
+        if (!canSwitch(group)) return;
+        const s = session(), k = key(), from = groupNow(); s.confirmed = null; n('empty').checked = false;
         operate(async () => {
             const dryId = 'D04' + Date.now().toString(36).toUpperCase(), id = 'F04' + Date.now().toString(36).toUpperCase();
-            message = '逐顆吸乾 → 恢復開機基準高度 → 姿勢一校正高度。請全程保持離枕。'; render();
-            log('height_switch_start', { from_group: '5', to_group: '1' }, s);
+            message = `逐顆吸乾 → 恢復開機基準高度 → 姿勢${poseNames[group]}校正高度。請全程保持離枕。`; render();
+            log('height_switch_start', { from_group: from, to_group: group }, s);
             let ack = false;
             await request(`EXP02,DRAIN,${dryId}`, a => {
                 if (a.join(',') === `EXP02,ACK,${dryId},DRAIN`) ack = true;
@@ -241,20 +249,22 @@ function createOccupancyExperiment(root, options) {
             }, 660000);
             if (!connected() || key() !== k) throw new Error('連線或校正資料變更，請重新抽乾。');
             log('startup_height_restored', { dry_id: dryId }, s);
-            const anchor = s.calibration['1']; ack = false;
+            const anchor = s.calibration[group]; ack = false;
             await request(`EXP02,START,${id},HEIGHT_DRY,${anchor.head.toFixed(1)},${anchor.neck.toFixed(1)},${dryId}`, a => {
                 if (a.join(',') === `EXP02,ACK,${id},HEIGHT_DRY`) ack = true;
                 if (!(ack && a[0] === 'EXP02' && a[1] === 'DONE' && a[2] === id && a.length === 7)) return false;
-                if (Number(a[5]) !== anchor.head || Number(a[6]) !== anchor.neck) throw new Error('裝置完成高度與姿勢一校正高度不符。');
+                if (Number(a[5]) !== anchor.head || Number(a[6]) !== anchor.neck) throw new Error(`裝置完成高度與姿勢${poseNames[group]}校正高度不符。`);
                 return true;
             }, 660000);
             const state = await height.prepare();
             if (!connected() || key() !== k || !state.ready || state.head !== anchor.head || state.neck !== anchor.neck) throw new Error('高度核對失敗，請重新抽乾設定。');
-            s.phase = '1'; s.confirmed = '1'; s.switchVerified = true;
-            log('height_switch_complete', { head_cm: state.head, neck_cm: state.neck }, s);
-            message = '姿勢一高度已核對到位，兩組校正基準保留。按第二組開始，再以姿勢一躺下並按「姿勢一」記錄。';
+            s.phase = group; s.confirmed = group;
+            log('height_switch_complete', { height_group: group, head_cm: state.head, neck_cm: state.neck }, s);
+            message = `姿勢${poseNames[group]}高度已核對到位，兩組校正與已收資料保留。按「開始姿勢${poseNames[group]}高度測試」，依提示的待測姿勢繼續。`;
         });
-    });
+    }
+    n('switch').addEventListener('click', () => switchHeight('1'));
+    n('switch5').addEventListener('click', () => switchHeight('5'));
     n('recheck').addEventListener('click', () => {
         if (locked() || !connected() || !session() || !n('empty').checked) return;
         const s = session(), group = groupNow(), k = key();
@@ -325,7 +335,9 @@ function createOccupancyExperiment(root, options) {
             const anchor = c?.record?.anchors[g], run = groupRun(g);
             n('height' + g).textContent = anchor ? `Head ${anchor.head} cm／Neck ${anchor.neck} cm · ${ready(g) ? '已核對到位' : '待準備／確認'}` : '尚未校正';
             section.querySelector(`[data-occ-start="${g}"]`).disabled = !canStart(g);
-            n('start-hint' + g).textContent = `先按開始，再按「姿勢${poseNames[String(carriedProgress(g).length + 1)]}」記錄30秒。`;
+            n('start-hint' + g).textContent = ready(g)
+                ? `先按開始，再按「姿勢${poseNames[String(carriedProgress(g).length + 1)]}」記錄30秒。`
+                : `先確認離枕，按「抽乾並設定姿勢${poseNames[g]}高度」，核對到位後才可開始。`;
             n('progress' + g).textContent = `${run?.completed.length || 0}／5完成 · ${['1','2','3','4','5'].map(p => `${run?.completed.includes(p) ? '✓' : '○'}${poseNames[p]}`).join(' ')}`;
             section.querySelector(`section[data-occ-group="${g}"]`).classList.toggle('is-active', (Boolean(armed) || recording()) && group === g);
         }
@@ -335,16 +347,21 @@ function createOccupancyExperiment(root, options) {
         });
         n('finish').disabled = !recording() || current.completed.length < 5;
         n('abort').disabled = !armed && !recording() && !pending?.id;
-        n('switch').disabled = locked() || !connected() || s?.phase !== 'switch' || !n('empty').checked;
-        n('recheck').disabled = locked() || !connected() || !s || !n('empty').checked || ready(group) || s.phase === 'switch';
+        n('switch').disabled = !canSwitch('1');
+        n('switch5').disabled = !canSwitch('5');
+        n('recheck').disabled = locked() || !connected() || !s || !n('empty').checked || ready(group);
         n('status').textContent = message;
         n('active').textContent = recording() ? `姿勢${poseNames[group]}高度 · 實際：${occupancyLabel(activeSegment?.actual || 'unknown')}` : `姿勢${poseNames[group]}高度 · ${armed ? '等待姿勢標記，尚未記錄' : '待測'}`;
         n('elapsed').textContent = `${activeSegment ? (Math.min(OCCUPANCY_SEGMENT_MS, now() - current.start - activeSegment.start_ms) / 1000).toFixed(1) : '0.0'}秒`;
-        n('time-state').textContent = activeSegment?.reached ? '本段完成；連續記錄中' : armed ? '等待按姿勢，尚未計時' : '／30秒';
-        n('next').textContent = armed ? `請以姿勢${poseNames[String(carriedProgress(group).length + 1)]}躺下，再按對應姿勢開始記錄。` : recording() ? occupancyNext(current) : s?.phase === 'switch' ? '下一步：可匯出目前CSV，再確認離枕，抽乾並設定姿勢一高度。' : s?.phase === 'done' ? '兩組高度完成，請匯出CSV或儲存全部結果。' : '完成校正與高度核對，再按開始啟用睡姿按鈕。';
-        const result = fresh() && baselineValid() ? occupancyDetect(latest, c.record.anchors[group], group) : null;
+        n('time-state').textContent = activeSegment?.reached ? (activeSegment.qualified ? '本段通過；連續記錄中' : '不足15筆，需補測') : armed ? '等待按姿勢，尚未計時' : '／30秒';
+        n('next').textContent = armed ? `請以姿勢${poseNames[String(carriedProgress(group).length + 1)]}躺下，再按對應姿勢開始記錄。` : recording() ? occupancyNext(current) : bothGroupsDone() ? '兩組高度完成，請匯出CSV或儲存全部結果。' : s ? '兩組高度可自選先後；開始目前已確認高度，或先離枕並抽乾設定另一組高度。每組內依序測姿勢一至五。' : '完成校正與高度核對，再按開始啟用睡姿按鈕。';
+        const rows = selected ? occupancySecondRows(selected) : [];
+        const liveRow = recording() ? occupancySecondRows({ ...current, duration_ms: now() - current.start }).at(-1) : null;
+        const result = recording()
+            ? (liveRow?.segment_id === activeSegment?.id ? liveRow : null)
+            : fresh() && baselineValid() ? occupancyDetect(latest, c.record.anchors[group], group) : null;
         const decision = v => v === 1 ? '有人' : v === 0 ? '空枕' : '無有效資料';
-        n('detectors').textContent = `Monitor單獨：${decision(result?.monitor_result)} · 三顆多數決：${decision(result?.majority_result)}${fresh() ? '' : '（壓力缺資料／過期）'}`;
+        n('detectors').textContent = `Monitor單獨：${decision(result?.monitor_result)} · 三顆多數決：${decision(result?.majority_result)}${result?.validity === 'HELD' ? `（沿用本段第${result.source_segment_second.toFixed(1)}秒有效值）` : fresh() ? '' : '（壓力缺資料／過期）'}`;
         n('received').textContent = `最近壓力接收：${occupancyLocalTime(latest?.timestamp_iso) || '等待資料'}（電腦本機時間）`;
         const body = n('channels'); body.replaceChildren();
         for (const ch of OCCUPANCY_CHANNELS) {
@@ -357,15 +374,14 @@ function createOccupancyExperiment(root, options) {
         const picker = n('view-run');
         if (picker.options.length !== records.length) picker.replaceChildren(...records.map((r,i) => new Option(`第${i+1}輪・姿勢${r.group}高度`, r.id)));
         picker.value = selected?.id || ''; picker.disabled = recording();
-        const rows = selected ? occupancySecondRows(selected) : [];
         const formal = rows.filter(row => row.window === 'FORMAL');
-        n('quality').textContent = `正式秒格：有效 ${formal.filter(r => r.validity === 'VALID').length}／${formal.length} · 缺資料 ${formal.filter(r => r.validity === 'MISSING').length} · 無效 ${formal.filter(r => !['VALID','MISSING'].includes(r.validity)).length}`;
+        n('quality').textContent = `正式秒格：新值 ${formal.filter(r => r.validity === 'VALID').length}＋沿用 ${formal.filter(r => r.validity === 'HELD').length}＝可用 ${formal.filter(occupancyRowUsable).length}／${formal.length} · 未補缺資料 ${formal.filter(r => r.validity === 'MISSING').length} · 未補無效 ${formal.filter(r => !['VALID','HELD','MISSING'].includes(r.validity)).length}；每段至少15筆，沿用不代表新量測。`;
         const segments = n('segments'); segments.replaceChildren();
         for (const segment of selected?.segments || []) {
             const tr = document.createElement('tr');
             [`${segment.id}／${occupancyLabel(segment.actual)}`, segment.role === 'out_of_order' ? '錯序，已保留' : segment.role === 'post_empty' ? '姿勢後空枕' : '待測姿勢',
-                (((segment.end_ms ?? selected.duration_ms) - segment.start_ms) / 1000).toFixed(1), segment.reached ? '已達30秒' : '未完成',
-                `${rows.filter(r => r.segment_id === segment.id && r.window === 'FORMAL' && r.validity === 'VALID').length}/30`].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+                (((segment.end_ms ?? selected.duration_ms) - segment.start_ms) / 1000).toFixed(1), segment.qualified ? '通過' : segment.reached ? '不足15筆' : '未滿30秒',
+                `${occupancySegmentQuality(selected, segment, rows).usable}/15（${occupancySegmentQuality(selected, segment, rows).fresh}＋${occupancySegmentQuality(selected, segment, rows).held}）`].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
             segments.append(tr);
         }
         n('export').disabled = exporting || !c?.folder || !records.length;
@@ -397,7 +413,7 @@ function createOccupancyExperiment(root, options) {
     return {
         refresh: () => calibration.refresh(), isRunning: recording, isBusy: () => locked() || calibration.isBusy(),
         getUiState: () => ({ status: recording() || armed ? 'running' : 'idle', statusText: recording() ? '躺枕／離枕測試中' : armed ? '等待姿勢標記' : '實驗04待測',
-            hint: '先姿勢五高度，再抽乾設定姿勢一高度。每段30秒；按鈕標記實際狀態，滿時不自動切換。' }),
+            hint: '兩組高度可自選先後；切換前須離枕並抽乾設定到位。每段30秒，至少15筆可用資料。' }),
         receivePressure: sample => {
             if (!Number.isFinite(sample.receivedMonotonicMs) || sample.receivedMonotonicMs < (latest?.receivedMonotonicMs ?? -Infinity)) return;
             latest = sample;
