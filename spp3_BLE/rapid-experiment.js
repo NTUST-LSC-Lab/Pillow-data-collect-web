@@ -1,5 +1,5 @@
 // EXP03 uses the existing calibration view and queued firmware protocol.
-// Pressure and classification receipts retain separate timestamps; missing seconds stay missing.
+// Raw pressure/classification receipts remain separate; formal rows identify held predictions.
 function createRapidExperiment(root, options) {
     const now = () => performance.now();
     const height = options.heightControl;
@@ -24,8 +24,8 @@ function createRapidExperiment(root, options) {
     const section = document.createElement('section'); section.className = 'comfort-section rapid-test';
     section.innerHTML = `
         <div class="rapid-heading">
-          <div><h4>20 秒雙模型姿勢辨識</h4><p data-rapid="fixed" class="pressure-run-summary">固定高度：尚未準備</p></div>
-          <div class="rapid-clock"><strong data-rapid="elapsed">00.0</strong><span>／20 秒</span></div>
+          <div><h4>20 筆雙模型姿勢辨識</h4><p data-rapid="fixed" class="pressure-run-summary">固定高度：尚未準備</p></div>
+          <div class="rapid-clock"><strong data-rapid="elapsed">00.0</strong><span>秒（含等待）</span></div>
         </div>
         <div class="comfort-buttons rapid-height-actions">
           <button type="button" data-rapid="reset" hidden>重新建立此受試者校正</button>
@@ -41,9 +41,9 @@ function createRapidExperiment(root, options) {
           <p data-rapid="progress">姿勢一：未完成 · 姿勢五：未完成</p>
         </div>
         <label><input type="checkbox" data-rapid="empty"> 已確認受試者離枕，準備以選定姿勢重新躺下</label>
-        <p class="pressure-field-hint">先確認即時壓力持續更新。頭部接觸枕頭時按開始，記錄20秒；不以壓力門檻自動判斷躺下。請維持指定姿勢並自然呼吸。</p>
+        <p class="pressure-field-hint">先確認即時壓力持續更新。頭部接觸枕頭時按開始，收滿20筆無歷史可用分類（含沿用）後停止；開頭無結果會延長等待。請維持指定姿勢並自然呼吸。</p>
         <div class="comfort-buttons rapid-actions">
-          <button type="button" class="primary" data-rapid="start" disabled>開始記錄 20 秒</button>
+          <button type="button" class="primary" data-rapid="start" disabled>開始記錄 20 筆</button>
           <button type="button" data-rapid="stop" hidden>提前結束</button>
           <button type="button" class="primary" data-rapid="finish" hidden>完成本輪</button>
           <button type="button" data-rapid="retry" disabled>重新測試本輪</button>
@@ -57,19 +57,19 @@ function createRapidExperiment(root, options) {
         <details class="rapid-disclosure" data-rapid-disclosure="records"><summary>壓力曲線、逐秒結果與各輪比較</summary>
           <div class="rapid-detail-body">
             <label class="rapid-run-picker">查看輪次 <select data-rapid="view-run" aria-label="查看記錄輪次"></select></label>
-            <div class="pressure-chart-wrap"><canvas data-rapid="chart" aria-label="20 秒 Monitor、Neck、Head ADC 曲線"></canvas></div>
-            <h4 class="rapid-seconds-title">第1～20秒分類結果</h4>
-            <div class="comfort-trial-table rapid-seconds-table"><table><thead><tr><th>秒</th><th>無歷史</th><th>Group1機率</th><th>Group2機率</th><th>有歷史</th><th>Group1機率</th><th>Group2機率</th></tr></thead><tbody data-rapid="seconds"></tbody></table></div>
-            <p class="pressure-field-hint">Group1＝姿勢1、2；Group2＝姿勢3、4、5。每秒採接收區間最後一筆新序號結果。收到 INVALID 時，畫面沿用同輪、同分類工作各模型最近的有效分類與機率，並標示來源秒數；暖機、缺訊息或尚無有效結果時不補值。壓力、CSV及結果SVG仍保留原始資料，沿用不計有效筆數。實際睡姿由操作者選擇，模型不細分五種姿勢。</p>
-            <h4>各輪第3、5、10、15、20秒比較（畫面沿用會標示）</h4>
-            <div class="comfort-trial-table"><table><thead><tr><th>實際睡姿／輪次／模型</th><th>3 秒</th><th>5 秒</th><th>10 秒</th><th>15 秒</th><th>20 秒</th><th>狀態</th></tr></thead><tbody data-rapid="results"></tbody></table></div>
+            <div class="pressure-chart-wrap"><canvas data-rapid="chart" aria-label="含等待時間的 Monitor、Neck、Head ADC 曲線"></canvas></div>
+            <h4 class="rapid-seconds-title">正式第1～20筆分類結果（每秒一筆）</h4>
+            <div class="comfort-trial-table rapid-seconds-table"><table><thead><tr><th>正式筆／實際秒</th><th>無歷史</th><th>Group1機率</th><th>Group2機率</th><th>有歷史</th><th>Group1機率</th><th>Group2機率</th></tr></thead><tbody data-rapid="seconds"></tbody></table></div>
+            <p class="pressure-field-hint">Group1＝姿勢1、2；Group2＝姿勢3、4、5。第一筆有效無歷史結果所在秒起，每秒記錄一筆；無效或缺訊息沿用同輪、同分類工作該模型最近有效結果，計入可用筆數。沿用會標記來源，並非新推論；有歷史暖機保留，不等待有歷史滿20筆。原始事件CSV保存等待、暖機與無效資料。實際睡姿由操作者選擇，模型不細分五種姿勢。</p>
+            <h4>各輪正式第3、5、10、15、20筆比較（含沿用）</h4>
+            <div class="comfort-trial-table"><table><thead><tr><th>實際睡姿／輪次／模型</th><th>第3筆</th><th>第5筆</th><th>第10筆</th><th>第15筆</th><th>第20筆</th><th>狀態</th></tr></thead><tbody data-rapid="results"></tbody></table></div>
           </div>
         </details>
         <details class="rapid-disclosure"><summary>操作與儲存說明</summary>
           <div class="rapid-detail-body">
             <p class="pressure-field-hint"><strong>開始前必須完成同一位受測者的姿勢一、姿勢五校正，並等待裝置確認兩組分類校正基準。</strong>無歷史與有歷史模型都需要這兩組基準；缺少任一組時無法開始測試。換人須重新校正。</p>
             <p class="pressure-field-hint">兩種睡姿皆固定使用姿勢一校正高度。先儲存校正總覽，再請受試者離枕。裝置會逐顆抽乾氣囊，再充氣恢復開機高度；完成後才能套用姿勢一高度。全程請保持離枕。</p>
-            <p class="pressure-field-hint">本輪結束後可按「重新測試本輪」，保留原資料並選回同一姿勢。請先離枕、重新勾選確認，再於躺下時按「開始記錄20秒」。重測另增輪次，不覆蓋原輪，也不重新充放氣。</p>
+            <p class="pressure-field-hint">本輪結束後可按「重新測試本輪」，保留原資料並選回同一姿勢。請先離枕、重新勾選確認，再於躺下時按「開始記錄20筆」。重測另增輪次，不覆蓋原輪，也不重新充放氣。</p>
             <p class="pressure-field-hint">依姿勢一／姿勢五分別儲存CSV、結果總覽及每輪壓力曲線；檔名不含時間戳記。再次儲存會先確認更新同名檔，重測另增輪次，輪次編號沿用本頁整體順序。壓力與分類保留各自時間；離開或重新整理前請先儲存。不同實驗批次請選不同資料夾。</p>
           </div>
         </details>`;
@@ -82,10 +82,7 @@ function createRapidExperiment(root, options) {
     const profileKey = c => JSON.stringify([c.subject, c.record?.profile || options.getUserProfile()]);
     const active = () => Boolean(current?.recording || current?.awaitingConfirmation);
     const locked = () => busy || active();
-    const cell = (run, second, kind, display = false) => {
-        const event = rapidSecondRows(run)[second - 1].event;
-        return (display ? rapidDisplayModelValues(run, event, kind) : rapidModelValues(event, kind))[0];
-    };
+    const cell = (run, second, kind) => rapidRowModelValues(rapidSecondRows(run)[second - 1], kind)[0];
     const pressureFresh = () => latest && Number.isFinite(latest.receivedMonotonicMs) && now() >= latest.receivedMonotonicMs && now() - latest.receivedMonotonicMs < 3000;
     const viewedRun = () => subjectRuns().find(r => r.id === viewedRunId) || subjectRuns().at(-1);
     function request(command, accept, timeout = 15000, poll) {
@@ -254,9 +251,9 @@ function createRapidExperiment(root, options) {
             firmwareCalibration: Object.fromEntries(Object.entries(firmwareAnchors).map(([name, value]) => [name, value.split(',').map(Number)])),
             dataOrigin: options.simulated ? 'SIMULATED' : 'DEVICE', pose, head: height.getState().head, neck: height.getState().neck,
             id: startedAt + '-' + (runs.length + 1), startedAt, start: now(), recording: true, awaitingConfirmation: false,
-            events: [], status: '記錄中', classificationStarted: false, session: null, lastSequence: null, blockedSession: lastModelSession };
+            events: [], duration_ms: 0, status: '記錄中', classificationStarted: false, session: null, lastSequence: null, blockedSession: lastModelSession };
         runs.push(run); viewedRunId = run.id; n('empty').checked = false;
-        message = '20秒記錄中，正在啟動新的分類工作。'; render();
+        message = '正在啟動新的分類工作；等待第一筆有效無歷史結果，再累積20筆可用分類。'; render();
         try {
             // STOP is acknowledged before START so an already-running session cannot leak its history into this round.
             await request('CLASSIFY,STOP', a => a.join(',') === 'CLASSIFY,OK,STOP');
@@ -271,11 +268,11 @@ function createRapidExperiment(root, options) {
     });
     function stop(status) {
         if (!current?.recording) return;
-        current.duration_ms = Math.min(RAPID_DURATION_MS, now() - current.start);
+        current.duration_ms = Math.min(rapidEndMs(current), now() - current.start);
         current.recording = false; current.awaitingConfirmation = true; current.status = status;
         fail('本輪已停止'); send('CLASSIFY,STOP'); render();
     }
-    n('stop').addEventListener('click', () => { message = '已保留部分資料，本輪未滿20秒。'; stop('提前結束'); });
+    n('stop').addEventListener('click', () => { message = '已保留部分資料，本輪未滿20筆可用分類。'; stop('提前結束'); });
     n('finish').addEventListener('click', () => {
         if (!current?.awaitingConfirmation) return;
         current.awaitingConfirmation = false;
@@ -287,14 +284,15 @@ function createRapidExperiment(root, options) {
         current.awaitingConfirmation = false;
         current = null;
         n('empty').checked = false;
-        message = `已準備重測姿勢${pose === '1' ? '一' : '五'}，原輪資料保留。請先離枕並重新勾選確認，再於躺下時按「開始記錄20秒」；將新增一輪。`;
+        message = `已準備重測姿勢${pose === '1' ? '一' : '五'}，原輪資料保留。請先離枕並重新勾選確認，再於躺下時按「開始記錄20筆」；將新增一輪。`;
         calibration.refresh();
     });
-    const comparison = (records) => ({ title: `${options.simulated ? '模擬資料｜' : ''}${info().subject}｜姿勢${records[0].pose === '1' ? '一' : '五'}｜實驗03雙模型20秒結果`,
-        details: [comfortProfileText(info().record?.profile), '起點：頭部接觸枕頭時按開始；秒數按Web接收時間分組。',
-            'Group1＝姿勢1、2；Group2＝姿勢3、4、5。暖機／無效／缺資料皆不填入舊結果。',
-            '20秒結束不代表分類完整；完整逐秒結果、機率與裝置序號請查看CSV。'],
-        sections: [{ title: '本姿勢測試輪次', headers: ['姿勢／輪次／模型', '3 秒', '5 秒', '10 秒', '15 秒', '20 秒', '狀態'], widths: [185, 130, 130, 130, 130, 130, 180],
+    const comparison = (records) => ({ title: `${options.simulated ? '模擬資料｜' : ''}${info().subject}｜姿勢${records[0].pose === '1' ? '一' : '五'}｜實驗03雙模型20筆結果（含沿用）`,
+        details: [comfortProfileText(info().record?.profile), '從第一筆有效無歷史結果所在秒起累積20筆；開頭等待另計，原始事件保留。',
+            'Group1＝姿勢1、2；Group2＝姿勢3、4、5。缺值／無效沿用同輪前值，有歷史暖機不補。',
+            '可用＝新結果＋沿用，沿用並非新推論；請依CSV來源欄位區分。',
+            ...records.map(r => { const q = rapidCompleteness(r); return `輪次${subjectRuns().indexOf(r) + 1}：實際${(r.duration_ms / 1000).toFixed(1)}秒；開頭等待${rapidFormalStart(r) === null ? '尚無首筆' : rapidFormalStart(r) / 1000 + '秒'}；無歷史新${q.staticFresh}＋沿用${q.staticHeld}；有歷史新${q.historyFresh}＋沿用${q.historyHeld}。`; })],
+        sections: [{ title: '本姿勢測試輪次', headers: ['姿勢／輪次／模型', '第3筆', '第5筆', '第10筆', '第15筆', '第20筆', '狀態'], widths: [185, 130, 130, 130, 130, 130, 180],
             rows: records.flatMap(r => ['staticModel', 'historyModel'].map(kind => [`姿勢${r.pose}／${subjectRuns().indexOf(r) + 1}／${kind === 'staticModel' ? '無歷史' : '有歷史'}`,
                 ...RAPID_CHECKPOINTS.map(second => cell(r, second, kind)), r.status])) }] });
     function subjectRuns() { return runs.filter(r => r.subject === info()?.subject); }
@@ -332,6 +330,7 @@ function createRapidExperiment(root, options) {
         finally { busy = false; render(); }
     });
     function render() {
+        if (current?.recording) current.duration_ms = Math.min(now() - current.start, rapidEndMs(current));
         const c = info(), ready = fixedReady(), k = key();
         n('reset').hidden = !c?.record || c.valid; n('reset').disabled = locked();
         n('drain').disabled = locked() || !connected() || !k || overviewKey !== k;
@@ -346,14 +345,15 @@ function createRapidExperiment(root, options) {
         n('finish').hidden = !current?.awaitingConfirmation;
         n('export').disabled = locked() || !c?.folder || !subjectRuns().length;
         n('status').textContent = message;
-        const elapsed = current ? (current.recording ? Math.min(RAPID_DURATION_MS, now() - current.start) : current.duration_ms || 0) / 1000 : 0;
+        const elapsed = current ? (current.duration_ms || 0) / 1000 : 0;
         n('elapsed').textContent = elapsed.toFixed(1).padStart(4, '0');
-        n('checkpoints').replaceChildren(...RAPID_CHECKPOINTS.map(s => { const span = document.createElement('span'); span.textContent = `第 ${s} 秒 ${elapsed >= s ? '✓' : '○'}`; return span; }));
-        n('progress').textContent = ['1','5'].map(p => `姿勢${p}：${subjectRuns().filter(r => r.pose === p && r.status === '20秒結束' && !r.awaitingConfirmation).length} 輪完成`).join(' · ');
+        const usable = current ? rapidCompleteness(current).staticValid : 0;
+        n('checkpoints').replaceChildren(...RAPID_CHECKPOINTS.map(s => { const span = document.createElement('span'); span.textContent = `第 ${s} 筆 ${usable >= s ? '✓' : '○'}`; return span; }));
+        n('progress').textContent = ['1','5'].map(p => `姿勢${p}：${subjectRuns().filter(r => r.pose === p && r.status === '20筆完成' && !r.awaitingConfirmation).length} 輪完成`).join(' · ');
         const body = n('results'); body.replaceChildren();
         subjectRuns().forEach((r, i) => ['staticModel', 'historyModel'].forEach(kind => {
             const tr = document.createElement('tr');
-            [`姿勢${r.pose}／${i + 1}／${kind === 'staticModel' ? '無歷史' : '有歷史'}`, ...RAPID_CHECKPOINTS.map(second => cell(r, second, kind, true)), r.status]
+            [`姿勢${r.pose}／${i + 1}／${kind === 'staticModel' ? '無歷史' : '有歷史'}`, ...RAPID_CHECKPOINTS.map(second => cell(r, second, kind)), r.status]
                 .forEach(value => { const td = document.createElement('td'); td.textContent = value; tr.append(td); }); body.append(tr);
         }));
         const viewing = viewedRun();
@@ -364,20 +364,22 @@ function createRapidExperiment(root, options) {
         if (viewing) {
             const passed = viewing.recording ? now() - viewing.start : viewing.duration_ms;
             for (const row of rapidSecondRows(viewing)) {
-                const missing = viewing.recording && passed < row.second * 1000 ? '等待中' : row.status === 'NOT_RECORDED' ? '未記錄' : '缺資料';
+                const missing = viewing.recording && !row.complete ? '等待中' : row.status === 'NOT_RECORDED' ? '未記錄' : '缺資料';
                 const tr = document.createElement('tr'); tr.dataset.second = String(row.second);
-                [row.second, ...rapidDisplayModelValues(viewing, row.event, 'staticModel', missing), ...rapidDisplayModelValues(viewing, row.event, 'historyModel', missing)]
+                [`${row.second}／${row.actualSecond ?? '—'}`, ...rapidRowModelValues(row, 'staticModel', missing), ...rapidRowModelValues(row, 'historyModel', missing)]
                     .forEach(value => { const td = document.createElement('td'); td.textContent = value; tr.append(td); }); secondsBody.append(tr);
             }
             const q = rapidCompleteness(viewing);
-            n('quality').textContent = `20秒中已有分類資料 ${q.received} 秒；無歷史有效 ${q.staticValid} 秒，有歷史有效 ${q.historyValid} 秒。暖機、讀值無效與沿用顯示不計入有效分類。`;
-            const last = viewing.events.filter(e => e.type === 'classification').at(-1);
-            const fresh = last && connected() && ready && (!viewing.recording || now() - viewing.start - last.elapsed_ms < 3000);
-            n('model-live').textContent = fresh ? `最近結果｜無歷史：${rapidDisplayModelValues(viewing, last, 'staticModel')[0]}；有歷史：${rapidDisplayModelValues(viewing, last, 'historyModel')[0]}` : '等待新的模型結果';
+            const start = rapidFormalStart(viewing);
+            n('quality').textContent = `${start === null ? (viewing.recording ? '等待第一筆有效無歷史結果；時間持續延長' : '本輪結束前未取得有效無歷史結果') : `開頭等待 ${start / 1000} 秒`}。無歷史可用 ${q.staticValid}/20 筆（新 ${q.staticFresh}＋沿用 ${q.staticHeld}）；有歷史可用 ${q.historyValid} 筆（新 ${q.historyFresh}＋沿用 ${q.historyHeld}，暖機不計）。`;
+            const last = rapidSecondRows(viewing).filter(r => r.actualSecond !== null && (r.actualSecond - 1) * 1000 < passed).at(-1);
+            n('model-live').textContent = last && connected() && ready
+                ? `最近結果｜無歷史：${rapidRowModelValues(last, 'staticModel')[0]}；有歷史：${rapidRowModelValues(last, 'historyModel')[0]}` : '等待第一筆有效無歷史結果';
         } else { n('quality').textContent = ''; n('model-live').textContent = '等待模型結果'; }
         if (root.isConnected && typeof Chart === 'function') {
             chart ||= new Chart(n('chart'), { type: 'line', data: { datasets: [] }, options: rapidChartOptions() });
-            chart.data.datasets = rapidPressureDatasets(viewing); chart.update('none');
+            chart.data.datasets = rapidPressureDatasets(viewing);
+            chart.options.scales.x.max = rapidChartOptions(viewing).scales.x.max; chart.update('none');
         }
         options.onChange?.();
     }
@@ -396,7 +398,7 @@ function createRapidExperiment(root, options) {
         if (!current?.recording) { lastModelSession = result.session; return; }
         if (!current.classificationStarted || result.session === current.blockedSession) return;
         const elapsed_ms = receipt.receivedMonotonicMs - current.start;
-        if (elapsed_ms <= 0 || elapsed_ms > RAPID_DURATION_MS) return;
+        if (elapsed_ms <= 0 || elapsed_ms > rapidEndMs(current)) return;
         if (current.session !== null && result.session !== current.session) {
             const difference = (result.session - current.session) >>> 0;
             if (difference > 0 && difference < 0x80000000) { message = '分類工作已變更，本輪停止，請重新開始。'; stop('分類工作變更'); }
@@ -417,18 +419,21 @@ function createRapidExperiment(root, options) {
         if (pending?.poll && now() - lastPoll > 1000) { lastPoll = now(); pending.poll(); }
         if (current?.recording) {
             if (!fixedReady()) { message = '裝置高度、控制狀態或受試者資料變更，本輪已中止。'; stop('狀態變更中止'); }
-            else if (now() - current.start >= RAPID_DURATION_MS) { message = '20秒計時結束，請查看逐秒資料完整性，再按「完成本輪」。'; stop('20秒結束'); }
+            else {
+                current.duration_ms = Math.min(now() - current.start, rapidEndMs(current));
+                if (rapidCompleteness(current).staticValid >= 20) { message = '無歷史20筆可用分類已完成（含沿用），請按「完成本輪」並儲存。'; stop('20筆完成'); }
+            }
         }
         calibration.refresh();
     }, 250);
     return {
         refresh: () => calibration.refresh(), isBusy: () => locked() || calibration.isBusy(), isRunning: () => Boolean(current?.recording),
         ownsClassification: () => locked() || calibration.isBusy(),
-        getUiState: () => ({ status: current?.recording ? 'running' : 'idle', statusText: current?.recording ? '20 秒記錄中' : preparedKey ? '已準備測試' : '待準備', hint: '校正 → 儲存總覽 → 離枕、抽乾並恢復開機高度 → 套用姿勢一高度 → 勾選確認 → 躺下記錄20秒。' }),
+        getUiState: () => ({ status: current?.recording ? 'running' : 'idle', statusText: current?.recording ? '累積20筆可用分類中' : preparedKey ? '已準備測試' : '待準備', hint: '校正 → 儲存總覽 → 離枕、抽乾並恢復開機高度 → 套用姿勢一高度 → 勾選確認 → 躺下記錄20筆（開頭等待會延長）。' }),
         receivePressure: sample => {
             if (![sample.monitor_adc, sample.neck_adc, sample.head_adc, sample.receivedMonotonicMs].every(Number.isFinite)) return;
             calibration.receivePressure(sample); latest = sample;
-            if (current?.recording) { const t = sample.receivedMonotonicMs - current.start; if (t >= 0 && t <= RAPID_DURATION_MS) current.events.push({ ...sample, type: 'pressure', elapsed_ms: t, received_at: sample.timestamp_iso }); }
+            if (current?.recording) { const t = sample.receivedMonotonicMs - current.start; if (t >= 0 && t <= rapidEndMs(current)) current.events.push({ ...sample, type: 'pressure', elapsed_ms: t, received_at: sample.timestamp_iso }); }
         }, receiveLine,
         onDisconnected: () => { drained = null; preparedKey = ''; firmwareProfile = ''; firmwareAnchors = {}; fail('BLE 已斷線'); if (current?.recording) stop('BLE 斷線中止'); calibration.onDisconnected(); message = 'BLE 已斷線。重新連線後請重新校正，再儲存校正總覽。'; },
         needsLeaveProtection: () => runs.length > 0 || calibration.needsLeaveProtection()
