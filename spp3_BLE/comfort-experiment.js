@@ -635,7 +635,8 @@ function createComfortExperiment(root, options) {
         const rec = selection(), id = node('Subject').value;
         const name = options.experimentId ? `${id}_${options.experimentId}_00_校正總覽.svg` : `${id}_00_校正總覽.svg`;
         operate(async () => {
-            const saved = await saveComfortImage(folder, name, {
+            const saveOverview = options.saveCalibrationImage || saveComfortImage;
+            const saved = await saveOverview(folder, name, {
                 title: `${id}｜實驗 ${options.experimentId || '02'} 校正總覽`,
                 details: [comfortProfileText(rec.profile), options.calibrationDescription || 'Monitor 固定 14.5 秒。校正值為滿意度 10 分時的單筆快照。',
                     ...['1', '5'].flatMap(p => [`${COMFORT_POSES[p].label}｜${options.formatTimestamp ? options.formatTimestamp(rec.anchors[p].pressure.timestamp_iso) : rec.anchors[p].pressure.timestamp_iso}`, ...comfortAnchorText(rec.anchors[p])])],

@@ -28,17 +28,11 @@
 		let chartPanelInfo = document.getElementById('chartPanelInfo');
 		let chartPanelInfoToggle = document.getElementById('chartPanelInfoToggle');
 		let chartModePressure = document.getElementById('chartModePressure');
-		let chartModeAll = document.getElementById('chartModeAll');
 		let chartModeSummary = document.getElementById('chartModeSummary');
 		let pressureChartSection = document.getElementById('pressureChartSection');
-		let averageChartSection = document.getElementById('averageChartSection');
-		let diffChartSection = document.getElementById('diffChartSection');
 		let chartSummaryMonitor = document.getElementById('chartSummaryMonitor');
 		let chartSummaryNeck = document.getElementById('chartSummaryNeck');
 		let chartSummaryHead = document.getElementById('chartSummaryHead');
-		let chartSummaryLast5 = document.getElementById('chartSummaryLast5');
-		let chartSummaryPrev5 = document.getElementById('chartSummaryPrev5');
-		let chartSummaryDiff = document.getElementById('chartSummaryDiff');
 		let chartSummaryTime = document.getElementById('chartSummaryTime');
 		let commandGuideBtn = document.getElementById('commandGuideBtn');
 		let commandGuideDialog = document.getElementById('commandGuideDialog');
@@ -108,181 +102,93 @@
 
 
 
-		// Initialize the chart
-		const ctx = document.getElementById('pressureChart').getContext('2d');
-		const chart = new Chart(ctx, {
-			type: 'line',  // Chart type (line, bar, etc.)
-			data: {
-				labels: [],  // Array for x-axis labels (timestamps, etc.)
-				datasets: [{
-					label: 'Monitor',
-					data: [],  // Array for data points (sensor values)
-					fill: false,
-					borderColor: 'rgb(175, 71, 71)',
-					borderWidth: 1,
-					pointRadius: 1
-				}, {
-					label: 'Neck',
-					data: [],
-					fill: false,
-					borderColor: 'rgb(5, 192, 2)',
-					borderWidth: 1,
-					pointRadius: 1
-				}, {
-					label: 'Head',
-					data: [],
-					fill: false,
-					borderColor: 'rgb(5, 2, 192)',
-					borderWidth: 1,
-					pointRadius: 1
-				}]
-			},
+		// Display buffer only. Never convert or resample the data used by experiments or export.
+		const pressureChannels = ['monitor', 'neck', 'head'];
+		const plotSamples = [];
+		const plotLimits = { adc: { min: 80000, max: 9000000 }, kpa: { min: undefined, max: undefined } };
+		let plotUnit = 'adc';
+		function plotValue(adc, channel) {
+			const spec = COMFORT_CHANNELS[channel];
+			return plotUnit === 'adc' ? adc : adc * spec.slope + spec.offset;
+		}
+		const chart = new Chart(document.getElementById('pressureChart'), {
+			type: 'line',
+			data: { datasets: pressureChannels.map(channel => ({
+				label: COMFORT_CHANNELS[channel].label, data: [], tension: 0, spanGaps: 3000,
+				pointBorderWidth: 0, borderWidth: 1.8, pointRadius: 1.25, pointHoverRadius: 4
+			})) },
 			options: {
-				maintainAspectRatio: false,
+				maintainAspectRatio: false, animation: false,
+				interaction: { mode: 'index', intersect: false },
+				plugins: {
+					colors: { enabled: false },
+					legend: { position: 'bottom', labels: { padding: 16 } },
+					tooltip: { callbacks: { title: items => formatLocalTimeLabel(new Date(items[0].parsed.x)) } }
+				},
 				scales: {
-					y: {
-						max: 9000000,
-						min: 80000,
-					},
-					yAxes: [{
-						ticks: {
-							beginAtZero: true
-						}
-					}],
+					y: { ...plotLimits.adc, ticks: { maxTicksLimit: 7 } },
 					x: {
-						ticks: {
-							font: {
-								size: 8, // 設定 x 軸標籤的字體大小
-							},
-							autoSkip: false,
-						}
-					},
-					xAxes: [{
-						ticks: {
-							fontSize: 1,
+						type: 'linear', bounds: 'data',
+						afterBuildTicks(axis) {
+							// Whole-second ticks with room for HH:mm:ss even in the narrow sidebar.
+							const slots = Math.max(1, Math.min(6, Math.floor(axis.width / 84)));
+							const step = Math.max(1, Math.ceil((axis.max - axis.min) / (1000 * slots))) * 1000;
+							axis.ticks = [];
+							for (let ms = Math.ceil(axis.min / step) * step; ms <= axis.max; ms += step) {
+								axis.ticks.push({ value: ms });
+							}
 						},
-						type: 'string',
-
-						display: true,
-						scaleLabel: {
-							display: true,
-							labelString: 'value'
-						}
-
-					}]
+						ticks: { maxRotation: 0, callback: value => formatLocalTimeLabel(new Date(value)) }
+					}
 				}
 			}
 		});
-		// Function to update chart scales
-		document.getElementById('updateChart').addEventListener('click', () => {
-			const yAxisMax = document.getElementById('yAxisMax').value;
-			const yAxisMin = document.getElementById('yAxisMin').value;
-
-			chart.options.scales.y.max = yAxisMax ? parseFloat(yAxisMax) : chart.options.scales.y.max;
-			chart.options.scales.y.min = yAxisMin ? parseFloat(yAxisMin) : chart.options.scales.y.min;
+		function renderPressurePlot() {
+			const first = plotSamples[0]?.ms, last = plotSamples.at(-1)?.ms;
+			const axis = chart.options.scales.x;
+			// Explicit bounds keep Chart.js from padding a single Unix timestamp by 5%.
+			if (last != null) {
+				axis.min = Math.min(first, last - 5000);
+				axis.max = last;
+			}
+			chart.data.datasets.forEach((series, i) => {
+				series.data = plotSamples.map(sample => ({ x: sample.ms, y: plotValue(sample.adc[i], pressureChannels[i]) }));
+			});
+			Object.assign(chart.options.scales.y, plotLimits[plotUnit]);
+			chartPanel.dataset.empty = String(!plotSamples.length);
 			updateChartIfVisible(chart, pressureChartSection);
-		});
-
-		const ctx2 = document.getElementById('averChart').getContext('2d');
-		const chart2 = new Chart(ctx2, {
-			type: 'line',  // Chart type (line, bar, etc.)
-			data: {
-				labels: [],  // Array for x-axis labels (timestamps, etc.)
-				datasets: [{
-
-					label: 'last5',
-					data: [],  // Array for data points (sensor values)
-					fill: false,
-					borderColor: 'rgb(175, 71, 71)',
-					borderWidth: 1,
-					pointRadius: 1
-				}, {
-
-					label: 'prev5',
-					data: [],  // Array for data points (sensor values)
-					fill: false,
-					borderColor: 'rgb(175, 71, 171)',
-					borderWidth: 1,
-					pointRadius: 1
-				}]
-			},
-			options: {
-				maintainAspectRatio: false,
-				scales: {
-					y: {
-						max: 1500,
-						min: 500,
-					},
-					yAxes: [{
-						ticks: {
-							beginAtZero: true,
-						}
-					}],
-					x: {
-						ticks: {
-							font: {
-								size: 8, // 設定 x 軸標籤的字體大小
-							},
-							autoSkip: false,
-						}
-					},
-					xAxes: [{
-						type: 'string',
-
-						display: true,
-						scaleLabel: {
-							display: true,
-							labelString: 'value'
-						}
-
-					}]
+		}
+		const minInput = document.getElementById('yAxisMin');
+		const maxInput = document.getElementById('yAxisMax');
+		for (const button of chartPanel.querySelectorAll('[data-pressure-unit]')) {
+			button.addEventListener('click', () => {
+				plotUnit = button.dataset.pressureUnit;
+				for (const option of chartPanel.querySelectorAll('[data-pressure-unit]')) {
+					option.setAttribute('aria-pressed', String(option === button));
 				}
-			}
-		});
-
-		const ctx3 = document.getElementById('diffChart').getContext('2d');
-		const chart3 = new Chart(ctx3, {
-			type: 'line',  // Chart type (line, bar, etc.)
-			data: {
-				labels: [],  // Array for x-axis labels (timestamps, etc.)
-				datasets: [{
-					label: 'Diff',
-					data: [],  // Array for data points (sensor values)
-					fill: false,
-					borderColor: 'rgb(75, 71, 171)',
-					borderWidth: 1,
-					pointRadius: 1
-				}]
-			},
-			options: {
-				maintainAspectRatio: false,
-				scales: {
-					yAxes: [{
-						ticks: {
-							beginAtZero: true,
-						}
-					}],
-					x: {
-						ticks: {
-							font: {
-								size: 8, // 設定 x 軸標籤的字體大小
-							},
-							autoSkip: false,
-						}
-					},
-					xAxes: [{
-						type: 'string',
-
-						display: true,
-						scaleLabel: {
-							display: true,
-							labelString: 'value'
-						}
-
-					}]
+				for (const unit of chartPanel.querySelectorAll('.adc-unit')) unit.textContent = button.textContent;
+				minInput.value = plotLimits[plotUnit].min ?? '';
+				maxInput.value = plotLimits[plotUnit].max ?? '';
+				for (const input of [minInput, maxInput]) {
+					input.placeholder = plotUnit === 'kpa' ? '自動' : '';
+					input.step = plotUnit === 'kpa' ? 'any' : '1';
 				}
+				updateChartSummary();
+				renderPressurePlot();
+			});
+		}
+		document.getElementById('updateChart').addEventListener('click', () => {
+			const limits = plotLimits[plotUnit];
+			for (const [key, input] of [['min', minInput], ['max', maxInput]]) {
+				if (input.value) limits[key] = Number(input.value);
+				else if (plotUnit === 'kpa') limits[key] = undefined;
 			}
+			renderPressurePlot();
 		});
+
+		// I: history is still collected for the original logging/export path, without canvases.
+		const averageSeries = { data: { labels: [], datasets: [{ data: [] }, { data: [] }] } };
+		const differenceSeries = { data: { labels: [], datasets: [{ data: [] }] } };
 
 		let chartPanelExpanded = true;
 		let chartSidebarExpanded = true;
@@ -290,7 +196,7 @@
 		let activeChartMode = "pressure";
 
 		function setNodeText(node, text) {
-			if (node) {
+			if (node && node.textContent !== text) {
 				node.textContent = text;
 			}
 		}
@@ -443,7 +349,6 @@
 
 		function updateChartModeButtons() {
 			chartModePressure?.classList.toggle('primary', activeChartMode === "pressure");
-			chartModeAll?.classList.toggle('primary', activeChartMode === "all");
 			chartModeSummary?.classList.toggle('primary', activeChartMode === "summary");
 		}
 
@@ -457,6 +362,10 @@
 			}
 			chartSidebarExpanded = expanded;
 			chartPanel.hidden = !expanded;
+			// Keep the original monitor and its log accessible even with the chart sidebar closed.
+			const monitor = document.getElementById('monitorWorkspace');
+			if (expanded) chartPanel.after(monitor);
+			else document.getElementById('messageLog').before(monitor);
 			appLayout.classList.toggle('chart-sidebar-collapsed', !expanded);
 			const label = expanded ? '收合線圖監測側欄' : '展開線圖監測側欄';
 			chartSidebarToggle.setAttribute('aria-expanded', String(expanded));
@@ -478,16 +387,9 @@
 
 		function refreshVisibleCharts() {
 			requestAnimationFrame(() => {
-				[
-					{ instance: chart, section: pressureChartSection },
-					{ instance: chart2, section: averageChartSection },
-					{ instance: chart3, section: diffChartSection }
-				].forEach(({ instance, section }) => {
-					if (isChartSectionVisible(section)) {
-						instance.resize();
-						instance.update('none');
-					}
-				});
+				if (!isChartSectionVisible(pressureChartSection)) return;
+				chart.resize();
+				chart.update('none');
 			});
 		}
 
@@ -513,65 +415,24 @@
 			}
 		}
 
-		function applyChartBodyMode(mode) {
-			if (!chartPanelBody) {
-				return;
-			}
-			chartPanelBody.classList.remove('mode-pressure', 'mode-all', 'mode-summary');
-			chartPanelBody.classList.add(`mode-${mode}`);
-		}
-
 		function setChartMode(mode, persist = true) {
-			activeChartMode = mode;
-			if (mode === "all") {
-				applyChartBodyMode("all");
-				setChartPanelExpanded(true, persist);
-				if (pressureChartSection) pressureChartSection.open = true;
-				if (averageChartSection) averageChartSection.open = true;
-				if (diffChartSection) diffChartSection.open = true;
-			} else if (mode === "summary") {
-				applyChartBodyMode("summary");
-				setChartPanelExpanded(false, persist);
-			} else {
-				activeChartMode = "pressure";
-				applyChartBodyMode("pressure");
-				setChartPanelExpanded(true, persist);
-				if (pressureChartSection) pressureChartSection.open = true;
-				if (averageChartSection) averageChartSection.open = false;
-				if (diffChartSection) diffChartSection.open = false;
-			}
+			// Older saved "all" preferences still open the pressure view.
+			activeChartMode = mode === "summary" ? "summary" : "pressure";
+			setChartPanelExpanded(activeChartMode === "pressure", persist);
+			if (chartPanelExpanded) pressureChartSection.open = true;
 			updateChartModeButtons();
-			if (persist) {
-				saveChartSetting('chartMode', activeChartMode);
-			}
-			refreshVisibleCharts();
+			if (persist) saveChartSetting('chartMode', activeChartMode);
 		}
 
-		function formatChartSummaryValue(value, digits = 2) {
-			if (value === null || value === undefined || value === "") {
-				return "-";
-			}
-			const numericValue = Number(value);
-			return Number.isFinite(numericValue) ? numericValue.toFixed(digits) : "-";
-		}
-
+		const adcFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 		function updateChartSummary() {
-			const summaryValues = [
-				monitorState?.pressure.monitor,
-				monitorState?.pressure.neck,
-				monitorState?.pressure.head,
-				last5pointAvg,
-				prev5pointAvg,
-				differential
-			];
-			const hasData = summaryValues.some(value => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)));
-			setNodeText(chartSummaryMonitor, formatChartSummaryValue(monitorState?.pressure.monitor));
-			setNodeText(chartSummaryNeck, formatChartSummaryValue(monitorState?.pressure.neck));
-			setNodeText(chartSummaryHead, formatChartSummaryValue(monitorState?.pressure.head));
-			setNodeText(chartSummaryLast5, formatChartSummaryValue(last5pointAvg));
-			setNodeText(chartSummaryPrev5, formatChartSummaryValue(prev5pointAvg));
-			setNodeText(chartSummaryDiff, formatChartSummaryValue(differential));
-			setNodeText(chartSummaryTime, hasData ? new Date().toLocaleTimeString() : "-");
+			const outputs = [chartSummaryMonitor, chartSummaryNeck, chartSummaryHead];
+			pressureChannels.forEach((channel, i) => {
+				const value = monitorState.pressure[channel];
+				setNodeText(outputs[i], !Number.isFinite(value) ? '—' :
+					plotUnit === 'adc' ? adcFormat.format(value) : plotValue(value, channel).toFixed(3));
+			});
+			setNodeText(chartSummaryTime, monitorState.pressureTime);
 		}
 
 		chartPanelToggle?.addEventListener('click', function () {
@@ -590,17 +451,14 @@
 		});
 
 		chartModePressure?.addEventListener('click', () => setChartMode("pressure"));
-		chartModeAll?.addEventListener('click', () => setChartMode("all"));
 		chartModeSummary?.addEventListener('click', () => setChartMode("summary"));
 
-		[pressureChartSection, averageChartSection, diffChartSection].forEach(section => {
-			section?.addEventListener('toggle', refreshVisibleCharts);
-		});
+		pressureChartSection?.addEventListener('toggle', refreshVisibleCharts);
 
 		const savedChartMode = getSavedChartSetting('chartMode');
 		const savedChartExpanded = getSavedChartSetting('chartPanelExpanded');
 		const savedChartInfoExpanded = getSavedChartSetting('chartPanelInfoExpanded');
-		setChartMode(savedChartMode === "all" || savedChartMode === "summary" ? savedChartMode : "pressure", false);
+		setChartMode(savedChartMode, false);
 		if (savedChartExpanded === '0') {
 			setChartMode("summary", false);
 		}
@@ -777,17 +635,16 @@
 
 		var chart_data_count = 0;
 		function fillChartArray() {
-
+			// Do not draw a continuous curve between different BLE connections.
+			plotSamples.length = 0;
+			renderPressurePlot();
+			refreshMonitorStatus();
 			for (var i = 0; i < 50; i++) {
-				chart.data.labels.push("");
-				chart.data.datasets[0].data.push(0);
-				chart.data.datasets[1].data.push(0);
-				chart.data.datasets[2].data.push(0);
-				chart2.data.labels.push("");
-				chart2.data.datasets[0].data.push(0);
-				chart2.data.datasets[1].data.push(0);
-				chart3.data.labels.push("");
-				chart3.data.datasets[0].data.push(0);
+				averageSeries.data.labels.push("");
+				averageSeries.data.datasets[0].data.push(0);
+				averageSeries.data.datasets[1].data.push(0);
+				differenceSeries.data.labels.push("");
+				differenceSeries.data.datasets[0].data.push(0);
 			}
 			chart_data_count = 50;
 		}
@@ -795,10 +652,12 @@
 		serial_buttonRequest.addEventListener('click', async () => {
 			try {
 				if (!navigator.bluetooth) {
+					showLinkStatus("offline", "此瀏覽器不支援 Web Bluetooth，請使用桌面版 Chrome 或 Edge。");
 					serial_message("Web Bluetooth is not available in this browser.", "red");
 					return;
 				}
 
+				showLinkStatus("connecting");
 				serial_message("Requesting Bluetooth Device...", "orange");
 				bluetoothDevice = await navigator.bluetooth.requestDevice({
 					filters: [{ services: [BLE_SERVICE_UUID] }]
@@ -825,10 +684,12 @@
 				// Initialize logic
 				sendCommand("EXPERIMENT,ON\n");
 				serial_ready = true;
+				showLinkStatus("connected");
 				sendModeCommands(controlMode);
 				fillChartArray();
 
 			} catch (error) {
+				showLinkStatus(serial_ready ? "connected" : "offline", error.name === "NotFoundError" ? "未選擇裝置，請重新連接 BLE。" : "無法連線，請檢查裝置後重試。");
 				console.log('Argh! ' + error);
 				serial_message("Error: " + error, "red");
 			}
@@ -838,6 +699,7 @@
 			const device = event.target;
 			serial_message(`Device ${device.name} is disconnected.`, "red");
 			serial_ready = false;
+			showLinkStatus("disconnected", "BLE 已斷線，請重新連接裝置。");
 			bleQueue.clear();
 			rxCharacteristic = null;
 			serial_readSting = "";
@@ -854,11 +716,13 @@
 				bluetoothDevice.gatt.disconnect();
 				serial_message("Disconnecting...", "orange");
 			} else {
+				setNodeText(document.getElementById("connectionNote"), "目前沒有已連線的裝置。");
 				serial_message("Not connected", "red");
 			}
 		});
 
 		serial_sendText.addEventListener('click', async () => {
+			setNodeText(document.getElementById('commandFeedback'), rxCharacteristic ? '' : '請先連接 BLE，再送出指令。');
 			serial_sendUint8.disabled = true;
 			if (rxCharacteristic) {
 				try {
@@ -880,6 +744,7 @@
 		});
 
 		serial_sendUint8.addEventListener('click', async () => {
+			setNodeText(document.getElementById('commandFeedback'), rxCharacteristic ? '' : '請先連接 BLE，再送出指令。');
 			serial_sendText.disabled = true;
 			if (rxCharacteristic) {
 				try {
@@ -954,9 +819,22 @@
 				}
 			});
 
+		function missingProfileFields() {
+			const fields = [['age', '年齡'], ['height', '身高'], ['weight', '體重']];
+			const missing = fields.filter(([id]) => !document.getElementById(id).value).map(([, label]) => label);
+			if (!document.querySelector('input[name="gender"]:checked')) missing.unshift('生理性別');
+			return missing;
+		}
+
 		serial_userSet.addEventListener('click', async () => {
+			const missing = missingProfileFields();
+			setNodeText(document.getElementById("userFeedback"), missing.length ? "請補齊" + missing.join("、") + "。" : "");
 			if (rxCharacteristic) {
 				try {
+					if (!document.querySelector('input[name="gender"]:checked')) {
+						setUserSetAck("請選擇生理性別後再設定", "error");
+						return;
+					}
 					let gender = document.querySelector('input[name="gender"]:checked').value === 'female' ? '0' : '1';
 					let age = document.getElementById('age').value;
 					let height = document.getElementById('height').value;
@@ -1456,32 +1334,122 @@
 
 		const monitorState = {
 			pressure: { monitor: null, neck: null, head: null },
-			height: { targetHead: null, targetNeck: null, currentHead: null, currentNeck: null }
+			height: { targetHead: null, targetNeck: null, currentHead: null, currentNeck: null },
+			pressureTime: "", heightTime: "", pressureAt: null, connectedAt: null, stateAt: null
 		};
-		updateChartSummary();
+		let invalidIoReport = false;
+		const indicators = document.querySelectorAll('.indicator-container .indicator');
+		function displayOutputs(fresh) {
+			const waiting = monitorState.stateAt == null && (monitorState.connectedAt == null || performance.now() - monitorState.connectedAt < 3500);
+			for (const led of indicators) {
+				const mode = !serial_ready ? 'offline' : invalidIoReport ? 'invalid' :
+					!fresh ? (waiting ? 'waiting' : 'timeout') : led.classList.contains('on') ? 'running' : 'stopped';
+				if (led.dataset.state === mode) continue;
+				led.dataset.state = mode;
+				led.querySelector('small').textContent = {
+					offline: '未連線', waiting: '待回報', invalid: '回報異常', timeout: '回報逾時', running: '運作中', stopped: '停止'
+				}[mode];
+			}
+		}
+		const pressureTimeoutMs = 3000; // Display only, same as the EXP05 live plot.
+		const linkLabels = { offline: "BLE 未連線", connecting: "BLE 連線中", connected: "BLE 已連線",
+			stale: "BLE 壓力中斷", disconnected: "BLE 已斷線" };
+
+		function displayLink(state) {
+			const status = document.getElementById('bleStatus');
+			if (status.dataset.state === state) return;
+			status.dataset.state = state;
+			status.textContent = linkLabels[state];
+		}
+
+		function showLinkStatus(state, note = "") {
+			displayLink(state);
+			setNodeText(document.getElementById("connectionNote"), note);
+			if (state === "connecting") return;
+			if (state === "connected") {
+				setNodeText(document.getElementById("userFeedback"), "");
+				setNodeText(document.getElementById("commandFeedback"), "");
+				setUserSetAck("本次連線尚未設定");
+				setSyncTimeAck("本次連線尚未同步");
+			}
+			if (state === "connected" || state === "disconnected") {
+				setEspManualUi(false, state === "connected" ? "等待裝置回報" : "已斷線");
+				setNodeText(espManualStatus, state === "connected" ? "待回報" : "未連線");
+			}
+			monitorState.connectedAt = state === "connected" ? performance.now() : null;
+			invalidIoReport = false;
+			monitorState.pressureAt = monitorState.stateAt = null;
+			monitorState.pressureTime = monitorState.heightTime = "";
+			for (const values of [monitorState.pressure, monitorState.height]) {
+				for (const key of Object.keys(values)) values[key] = null;
+			}
+			document.getElementById('systemStateDisplay').value = "";
+			document.querySelectorAll(".indicator.on").forEach(led => led.classList.remove("on"));
+			updateMonitorDisplay();
+		}
 
 		function formatPressureValue(value) {
-			const numericValue = Number(value);
-			return Number.isFinite(numericValue) ? numericValue.toFixed(2) : "-";
+			return Number.isFinite(value) ? value.toFixed(2) : "—";
+		}
+
+		function displayHeight(value) {
+			return Number.isFinite(value) ? value.toFixed(1) + " cm" : "—";
 		}
 
 		function formatHeightMonitorValue(target, current) {
-			const targetText = Number.isFinite(Number(target)) ? `${Number(target).toFixed(1)} cm` : "-";
-			const currentText = Number.isFinite(Number(current)) ? `${Number(current).toFixed(1)} cm` : "-";
-			return `目標 ${targetText} / 目前 ${currentText}`;
+			return `目標 ${displayHeight(target)} / 目前 ${displayHeight(current)}`;
+		}
+
+		function refreshMonitorStatus() {
+			const now = performance.now();
+			const last = monitorState.pressureAt ?? monitorState.connectedAt;
+			const stale = serial_ready && last != null && now - last >= pressureTimeoutMs;
+			const live = serial_ready && !stale && monitorState.pressureAt != null;
+			if (serial_ready) displayLink(stale ? "stale" : "connected");
+			const message = live ? "即時更新" : stale ? "資料中斷" : serial_ready ? "等待壓力" : "未連線";
+			const historical = !live && (monitorState.pressureAt != null || plotSamples.length > 0);
+			chartPanel.classList.toggle("historical", historical);
+			chartPanel.dataset.signal = live ? 'live' : stale ? 'stale' : 'idle';
+			if (!plotSamples.length) {
+				setNodeText(chartPanel.querySelector('.pressure-empty strong'), !serial_ready ? '等待裝置連線' : stale ? '尚未收到壓力資料' : '等待第一筆壓力資料');
+				setNodeText(chartPanel.querySelector('.pressure-empty span'), !serial_ready ? '連接 BLE 後，將顯示三個氣囊的即時壓力。' :
+					stale ? '請確認裝置連線與壓力回報。' : '收到有效讀值後，線圖會自動更新。');
+			}
+			setNodeText(document.getElementById('pressureFreshness'), message + (historical ? " · 歷史線圖" : ""));
+			setNodeText(document.getElementById('monitorFreshness'), message + (stale && monitorState.pressureTime ? " · 最後讀值 " : " ") + monitorState.pressureTime);
+			const ioFresh = serial_ready && monitorState.stateAt != null && now - monitorState.stateAt < 3500;
+			displayOutputs(ioFresh);
+			const ioLabel = invalidIoReport ? "回報異常" :
+				serial_ready && !ioFresh && monitorState.stateAt != null ? "上次狀態" : "裝置狀態";
+			setNodeText(document.querySelector('label[for="systemStateDisplay"]'), ioLabel);
+			const control = experimentHeightControl?.getDisplayState();
+			const h = monitorState.height;
+			const confirmed = control?.ready && control.head === h.currentHead && control.neck === h.currentNeck &&
+				control.targetHead === h.targetHead && control.targetNeck === h.targetNeck;
+			for (const channel of ["Head", "Neck"]) {
+				const cell = document.getElementById(channel.toLowerCase() + "HeightState");
+				const adjusting = ioFresh && state === 6 && h["current" + channel] !== h["target" + channel];
+				const label = !serial_ready ? "未連線" : adjusting ? "調整中" : confirmed ? "已到位" :
+					h["current" + channel] == null || h["target" + channel] == null ? "待回報" : "待確認";
+				setNodeText(cell, label);
+				cell.className = label === "已到位" ? "pill-ok" : adjusting ? "warm" : "";
+			}
 		}
 
 		function updateMonitorDisplay() {
+			updateChartSummary();
 			safeSetText(monitorPressureValue, formatPressureValue(monitorState.pressure.monitor));
 			safeSetText(neckPressureValue, formatPressureValue(monitorState.pressure.neck));
 			safeSetText(headPressureValue, formatPressureValue(monitorState.pressure.head));
-			safeSetText(headHeightValue, formatHeightMonitorValue(monitorState.height.targetHead, monitorState.height.currentHead));
-			safeSetText(neckHeightValue, formatHeightMonitorValue(monitorState.height.targetNeck, monitorState.height.currentNeck));
-			safeSetText(monitorUpdateTime, new Date().toLocaleTimeString());
-			if (captureWizardModule) {
-				captureWizardModule.refreshLiveMetrics();
-			}
+			safeSetText(headHeightValue, displayHeight(monitorState.height.currentHead));
+			safeSetText(neckHeightValue, displayHeight(monitorState.height.currentNeck));
+			safeSetText(document.getElementById('headTargetValue'), displayHeight(monitorState.height.targetHead));
+			safeSetText(document.getElementById('neckTargetValue'), displayHeight(monitorState.height.targetNeck));
+			safeSetText(monitorUpdateTime, monitorState.heightTime || "—");
+			refreshMonitorStatus();
+			captureWizardModule?.refreshLiveMetrics();
 		}
+		updateMonitorDisplay();
 
 		function appendMonitorLog(message) {
 			if (!heightPressureLog) {
@@ -1496,6 +1464,8 @@
 		}
 
 		function updatePressureMonitor(values) {
+			monitorState.pressureAt = performance.now();
+			monitorState.pressureTime = new Date().toLocaleTimeString();
 			monitorState.pressure.monitor = values[0];
 			monitorState.pressure.neck = values[1];
 			monitorState.pressure.head = values[2];
@@ -1506,6 +1476,9 @@
 		}
 
 		function updateHeightMonitorFromValues(source, targetHead, targetNeck, currentHead, currentNeck) {
+			if (!serial_ready) return;
+			if (![targetHead, targetNeck, currentHead, currentNeck].some(v => v != null && v !== '' && Number.isFinite(Number(v)))) return;
+			monitorState.heightTime = new Date().toLocaleTimeString();
 			if (targetHead != null && targetHead !== '' && Number.isFinite(Number(targetHead))) {
 				monitorState.height.targetHead = Number(targetHead);
 			}
@@ -1687,17 +1660,6 @@
 				return `第 ${step.index} 張 / 共 ${totalSteps} 張`;
 			}
 
-			function parseHeightDisplay(text) {
-				const source = typeof text === "string" ? text.trim() : "";
-				const match = source.match(/目標\s*([^/]+?)\s*\/\s*目前\s*(.+)$/);
-				if (!match) {
-					return { target: "-", current: source || "-" };
-				}
-				return {
-					target: match[1].trim() || "-",
-					current: match[2].trim() || "-"
-				};
-			}
 
 			function isStepReadyToCapture(step) {
 				if (!step) {
@@ -1711,7 +1673,7 @@
 
 			function updateFolderUi() {
 				const folderName = state.folderDisplayPath || "選擇資料夾";
-				setNodeText(dom.folderPath, `📁 ${folderName}`);
+				setNodeText(dom.folderPath, `${folderName}`);
 				setNodeText(dom.summaryFolder, state.folderDisplayPath || "-");
 				if (dom.folderBtn) {
 					dom.folderBtn.disabled = !supportsFileSystemAccess;
@@ -1767,16 +1729,15 @@
 			}
 
 			function refreshLiveMetrics() {
-				const headHeight = parseHeightDisplay(headHeightValue?.textContent || "-");
-				const neckHeight = parseHeightDisplay(neckHeightValue?.textContent || "-");
-				setNodeText(dom.previewMonitorPressure, monitorPressureValue?.textContent || "-");
-				setNodeText(dom.previewNeckPressure, neckPressureValue?.textContent || "-");
-				setNodeText(dom.previewHeadPressure, headPressureValue?.textContent || "-");
-				setNodeText(dom.previewHeadTarget, headHeight.target);
-				setNodeText(dom.previewHeadCurrent, headHeight.current);
-				setNodeText(dom.previewNeckTarget, neckHeight.target);
-				setNodeText(dom.previewNeckCurrent, neckHeight.current);
-				setNodeText(dom.previewUpdateTime, monitorUpdateTime?.textContent || "-");
+				const { height, pressure } = monitorState;
+				setNodeText(dom.previewMonitorPressure, formatPressureValue(pressure.monitor));
+				setNodeText(dom.previewNeckPressure, formatPressureValue(pressure.neck));
+				setNodeText(dom.previewHeadPressure, formatPressureValue(pressure.head));
+				setNodeText(dom.previewHeadTarget, displayHeight(height.targetHead));
+				setNodeText(dom.previewHeadCurrent, displayHeight(height.currentHead));
+				setNodeText(dom.previewNeckTarget, displayHeight(height.targetNeck));
+				setNodeText(dom.previewNeckCurrent, displayHeight(height.currentNeck));
+				setNodeText(dom.previewUpdateTime, monitorState.pressureTime || "—");
 			}
 
 			function updatePreviewMeta() {
@@ -1798,32 +1759,32 @@
 				}
 
 				let className = "pending";
-				let message = "⚠ 請先選擇資料夾";
+				let message = "請先選擇資料夾";
 
 				if (!supportsFileSystemAccess) {
 					className = "error";
-					message = "⚠ 目前瀏覽器不支援資料夾寫入功能，請改用 Chromium 系瀏覽器";
+					message = "目前瀏覽器不支援資料夾寫入功能，請改用 Chromium 系瀏覽器";
 				} else if (!state.folderHandle) {
 					className = "pending";
-					message = "⚠ 請先選擇資料夾";
+					message = "請先選擇資料夾";
 				} else if (!state.subjectId) {
 					className = "info";
-					message = "✓ 請選擇受試者";
+					message = "請選擇受試者";
 				} else if (!state.aplPose) {
 					className = "info";
-					message = "✓ 請選擇姿勢";
+					message = "請選擇姿勢";
 				} else if (!state.steps.length) {
 					className = "info";
-					message = "✓ 請按「開始」";
+					message = "請按「開始」";
 				} else if (getInteractiveStep()?.scoreMode === "manual" && !getInteractiveStep()?.score) {
 					className = "info";
-					message = "✓ 請先選舒適度評分，再按立即截圖";
+					message = "請先選舒適度評分，再按立即截圖";
 				} else if (getCompletedCount() >= state.steps.length) {
 					className = "ok";
-					message = "✓ 本輪截圖已完成";
+					message = "本輪截圖已完成";
 				} else {
 					className = "ok";
-					message = "✓ 請依照系統提示完成拍攝";
+					message = "請依照系統提示完成拍攝";
 				}
 
 				dom.statusBanner.classList.remove('pending', 'info', 'ok', 'error');
@@ -2239,13 +2200,13 @@
 			};
 		}
 
-		function updateHeightMonitorFromParsed(source) {
+		function updateHeightMonitorFromParsed(source, report) {
 			updateHeightMonitorFromValues(
 				source,
-				parsedData.headNumber,
-				parsedData.neckNumber,
-				parsedData.currentHeadNumber,
-				parsedData.currentNeckNumber
+				report.headNumber,
+				report.neckNumber,
+				report.currentHeadNumber,
+				report.currentNeckNumber
 			);
 		}
 
@@ -2545,6 +2506,12 @@
 		}
 
 		function serial_message(msg, colour, show = true, completeBleReceipt = null) {
+			// Mirror existing operator warnings at the control without changing the serial log.
+			if (colour === "red" || (colour === "orange" && /^(請先|校正進行中|側躺等待|BSHS 校正中|BLHL 校正中)/.test(msg))) {
+				for (const modal of document.querySelectorAll('.modal')) {
+					if (modal.style.display === 'block') setNodeText(modal.querySelector('.local-feedback'), msg);
+				}
+			}
 			const safeMsg = String(msg).replace(/</g, "&lt;").replace(/>/g, "&gt;");
 			var scrollControl = document.querySelector('input[name="scrollControl"]:checked')?.value || "auto";
 			if (show) {
@@ -2569,10 +2536,12 @@
 					let cleanedData = debugDataBuffer.replace(/\r?\n|\r/g, ' ').replace(/\s+/g, ' ').trim();
 					const regex = /(\w+)=([^=\s]+)/g;
 					let match;
+					const report = {};
 					while ((match = regex.exec(cleanedData)) !== null) {
+						report[match[1]] = match[2];
 						parsedData[match[1]] = match[2] || '';
 					}
-					updateHeightMonitorFromParsed("DEBUG");
+					updateHeightMonitorFromParsed("DEBUG", report);
 					updateUserDimensionsFromParsed();
 					debugDataBuffer = "";
 				}
@@ -2595,11 +2564,12 @@
 					}
 
 					// Only newline-terminated BLE replies can become experiment samples.
-					// Existing logs, partial-message fallback and chart behavior are unchanged.
+					// Only valid samples refresh the live plot. Keep the original raw logging fields below.
 					const pressureTokens = prefix === "P:" ? dataPoints.slice(1) : [prefix.slice(2), ...dataPoints.slice(1)];
 					const numericToken = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
-					if (completeBleReceipt && experimentHubModule && serial_ready && values.length === 3 &&
-						values.every(Number.isFinite) && pressureTokens.every(token => numericToken.test(token))) {
+					const validPressure = completeBleReceipt && serial_ready && values.length === 3 &&
+						values.every(Number.isFinite) && pressureTokens.every(token => numericToken.test(token));
+					if (validPressure && experimentHubModule) {
 						experimentHubModule.receivePressure({
 							monitor_adc: values[0], neck_adc: values[1], head_adc: values[2],
 							...completeBleReceipt
@@ -2608,31 +2578,13 @@
 						experimentHubModule.receiveInvalidPressure({ ...completeBleReceipt, raw_line: dataString });
 					}
 					if (values.length >= 3) {
+						[pressure1, pressure2, pressure3] = values;
+					}
+					if (validPressure) {
+						plotSamples.push({ ms: performance.timeOrigin + completeBleReceipt.receivedMonotonicMs, adc: values.slice() });
+						if (plotSamples.length > 51) plotSamples.shift();
 						updatePressureMonitor(values);
-							// Update chart data and labels
-							var now = new Date();
-							if (chart_data_count % 10 == 0) {
-								chart.data.labels.push(formatLocalTimeLabel(now));  // Add timestamp as label
-							} else {
-								chart.data.labels.push("");  // Add timestamp as label
-							}
-						if (chart_data_count > 50) {
-							chart.data.labels.shift();
-						}
-
-						values.forEach((value, index) => {
-							if (index < 3) { // Only take first 3
-								chart.data.datasets[index].data.push(value);
-								if (chart_data_count > 50) {
-									chart.data.datasets[index].data.shift();
-								}
-								if (index == 0) pressure1 = value;
-								if (index == 1) pressure2 = value;
-								if (index == 2) pressure3 = value;
-							}
-						});
-						updateChartSummary();
-						updateChartIfVisible(chart, pressureChartSection);
+						renderPressurePlot();
 					}
 				}
 				else if (prefix.startsWith("I:")) {
@@ -2645,6 +2597,13 @@
 						values = [parseFloat(firstVal), ...dataPoints.slice(1).map(parseFloat)];
 					}
 
+					if (serial_ready && completeBleReceipt) {
+						// Report quality only. Do not interpret output bits as mechanical fault sensors.
+						const fields = prefix === "I:" ? dataPoints.slice(1) : [prefix.slice(2), ...dataPoints.slice(1)];
+						invalidIoReport = fields.length !== 7 || !/^\d+$/.test(fields[1]) || !SystemState[values[1]] ||
+							!/^\d+$/.test(fields[2]) || values[2] > 63;
+						if (invalidIoReport) displayOutputs(false);
+					}
 					if (values.length >= 7) {
 						values.forEach((value, index) => {
 							if (index == 0) {
@@ -2655,20 +2614,18 @@
 								// Update chart data and labels
 								var now = new Date();
 								if (chart_data_count % 10 == 0) {
-									chart3.data.labels.push(formatLocalTimeLabel(now));  // Add timestamp as label
+									differenceSeries.data.labels.push(formatLocalTimeLabel(now));  // Add timestamp as label
 								} else {
-									chart3.data.labels.push("");  // Add timestamp as label
+									differenceSeries.data.labels.push("");  // Add timestamp as label
 								}
 								if (chart_data_count > 50) {
-									chart3.data.labels.shift();
+									differenceSeries.data.labels.shift();
 								}
-								chart3.data.datasets[0].data.push(value);
+								differenceSeries.data.datasets[0].data.push(value);
 								if (chart_data_count > 50) {
-									chart3.data.datasets[0].data.shift();
+									differenceSeries.data.datasets[0].data.shift();
 								}
 								differential = value;
-								updateChartSummary();
-								updateChartIfVisible(chart3, diffChartSection);
 							}
 
 							if (index == 1) {
@@ -2679,10 +2636,14 @@
 								state = value;
 								const stateName = SystemState[state] || "UNKNOWN (" + state + ")";
 								const stateDisplay = document.getElementById('systemStateDisplay');
-								if (stateDisplay) stateDisplay.value = stateName;
+								if (stateDisplay && serial_ready && completeBleReceipt) {
+									stateDisplay.value = stateName;
+									monitorState.stateAt = performance.now();
+									refreshMonitorStatus();
+								}
 								if (stateName === "MANUAL_CONTROL") {
 									setEspManualUi(true);
-								} else if (espManualStatus?.textContent === "ESP32 Manual") {
+								} else if (["ESP32 Manual", "待回報"].includes(espManualStatus?.textContent)) {
 									setEspManualUi(false);
 								}
 
@@ -2711,7 +2672,7 @@
 								for (let i = 1; i <= 6; i++) {
 									const isOn = (onoff_event >> (i - 1)) & 1;
 									const led = document.getElementById('led_s' + i);
-									if (led) {
+									if (led && serial_ready && completeBleReceipt) {
 										if (isOn) {
 											led.classList.add('on');
 										} else {
@@ -2719,6 +2680,7 @@
 										}
 									}
 								}
+								if (serial_ready && completeBleReceipt) displayOutputs(true);
 							}
 							if (index == 3) {
 								serial_status.innerHTML += "<font color='" + colour + "'>" + "last5: " + value + "</font><br>";
@@ -2728,16 +2690,16 @@
 								// Update chart data and labels
 								var now = new Date();
 								if (chart_data_count % 10 == 0) {
-									chart2.data.labels.push(formatLocalTimeLabel(now));  // Add timestamp as label
+									averageSeries.data.labels.push(formatLocalTimeLabel(now));  // Add timestamp as label
 								} else {
-									chart2.data.labels.push("");  // Add timestamp as label
+									averageSeries.data.labels.push("");  // Add timestamp as label
 								}
 								if (chart_data_count > 50) {
-									chart2.data.labels.shift();
+									averageSeries.data.labels.shift();
 								}
-								chart2.data.datasets[0].data.push(value);
+								averageSeries.data.datasets[0].data.push(value);
 								if (chart_data_count > 50) {
-									chart2.data.datasets[0].data.shift();
+									averageSeries.data.datasets[0].data.shift();
 								}
 								last5pointAvg = value;
 							}
@@ -2747,13 +2709,11 @@
 									serial_status.scrollTop = serial_status.scrollHeight;
 								}
 								// Update chart data and labels
-								chart2.data.datasets[1].data.push(value);
+								averageSeries.data.datasets[1].data.push(value);
 								if (chart_data_count > 50) {
-									chart2.data.datasets[1].data.shift();
+									averageSeries.data.datasets[1].data.shift();
 								}
 								prev5pointAvg = value;
-								updateChartSummary();
-								updateChartIfVisible(chart2, averageChartSection);
 							}
 							if (index == 5) {
 								serial_status.innerHTML += "<font color='" + colour + "'>" + "predict_pose: " + value + "</font><br>";
@@ -2861,6 +2821,7 @@
 		var func_count = 0;
 		setInterval(function () {
 			poseModelPanel.tick();
+			refreshMonitorStatus();
 			if (!rxCharacteristic || !serial_ready) {
 				return;
 			}
@@ -3388,9 +3349,11 @@
 
 			openCalibBtn?.addEventListener('click', function () {
 				if (!serial_ready) {
+					setNodeText(document.getElementById('userFeedback'), '請先連接 BLE，再進行初始校正。');
 					serial_message("請先連線 BLE 後再進行初始校正。", "red");
 					return;
 				}
+				setNodeText(document.getElementById('userFeedback'), '');
 				calibModal.style.display = 'block';
 				showCalibScreen('menu');
 				sendCommand("DEBUG");

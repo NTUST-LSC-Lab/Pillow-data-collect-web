@@ -1,0 +1,99 @@
+/* Instrument palette shared by the document, EXP05 shadow root and previews. */
+:is(:root, .turning-screen) {
+    color-scheme: light;
+    --background: #F0F3F8;
+    --canvas: #FFFFFF;
+    --sidebar: #F7F9FC;
+    --ink: #172B45;
+    --secondary: #64748B;
+    --muted-text: #8492A6;
+    --border: #DFE5EE;
+    --control-border: #C9D4E2;
+    --hover: #EDF3FA;
+    --selected: #E6F0FF;
+    --accent: #3478DD;
+    --action: #2469CC;
+    --action-hover: #1659B2;
+    --on-action: #fff;
+    --link: #215FB9;
+    --success: #179E90;
+    --warning: #D97706;
+    --error: #DC4C4C;
+    --positive: #08796F;
+    --attention: #A45604;
+    --danger: #BE373E;
+    --monitor: #3478DD;
+    --neck: #09978B;
+    --head: #8064CE;
+    --print-label: #64748B;
+    --print-grid: rgb(130 150 180 / 25%);
+    --elevation: 0 2px 5px rgb(22 48 90 / 4%);
+    --raised: 0 1px 3px rgb(22 48 90 / 12%);
+    --font: -apple-system, BlinkMacSystemFont, system-ui, "PingFang TC", "Noto Sans TC", sans-serif;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --section: var(--space-6);
+    --radius: 8px;
+    --panel-radius: 12px;
+    --side-width: clamp(272px, 21vw, 312px);
+    --control-height: 34px;
+    --toolbar-height: 62px;
+    --caption: 13px;
+    --page-pad: clamp(32px, 4vw, 80px);
+    --motion: 140ms ease-out;
+}
+:is(:root, .turning-screen, #turnlab)[data-mode='dark'] {
+    color-scheme: dark;
+    --background: #0E1522;
+    --canvas: #151F2E;
+    --sidebar: #1B2839;
+    --ink: #E8EDF5;
+    --secondary: #94A3B8;
+    --muted-text: #94A3B8;
+    --border: #29374A;
+    --control-border: #40516A;
+    --hover: #243449;
+    --selected: #203B60;
+    --accent: #60A5FA;
+    --action: #60A5FA;
+    --action-hover: #88BEFF;
+    --on-action: #0E1522;
+    --link: #89BFFF;
+    --success: #34D399;
+    --warning: #F9B34E;
+    --error: #FF8087;
+    --positive: #46D6AF;
+    --attention: #FFC16A;
+    --danger: #FF9298;
+    --monitor: #60A5FA;
+    --neck: #32D3BE;
+    --head: #B59AFF;
+    --elevation: 0 2px 6px rgb(0 0 0 / 12%);
+    --raised: 0 1px 4px rgb(0 0 0 / 24%);
+}
+@media (prefers-reduced-motion: reduce) {
+    :is(:root, .turning-screen) { --motion: 0s; }
+}
+.ui-icon {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vertical-align: -.23em;
+    margin-right: 6px;
+    flex-shrink: 0;
+}
+.model-confidence { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1); align-items: baseline; font-size: var(--caption); color: var(--secondary); }
+.model-confidence progress { grid-column: 1 / -1; width: 100%; height: 5px; appearance: none; border: none; background: var(--border); border-radius: var(--radius); overflow: hidden; }
+.model-confidence progress::-webkit-progress-bar { background: var(--border); }
+.model-confidence progress::-webkit-progress-value { background: var(--accent); }
+.model-confidence progress::-moz-progress-bar { background: var(--accent); }
+.model-confidence[data-held="true"] progress::-webkit-progress-value { background: var(--warning); }

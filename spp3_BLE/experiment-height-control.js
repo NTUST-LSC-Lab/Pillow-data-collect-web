@@ -100,6 +100,10 @@ function createExperimentHeightControl(options) {
     }
     function getState() {
         evaluate();
+        return getDisplayState();
+    }
+    // Reading the monitor must never advance an operation or send a command.
+    function getDisplayState() {
         const blocked = prepared ? blockedReason() : reason;
         return {
             prepared, ready: prepared && !pending && !blocked, busy: Boolean(pending),
@@ -391,7 +395,7 @@ function createExperimentHeightControl(options) {
     function onTransportError(error) {
         if (prepared || pending) invalidate(`BLE 指令失敗：${error.message}；請重新準備`);
     }
-    return { prepare, adjust, startTimed, getState, tick, receiveLine, allowCommand, onDisconnected, onTransportError,
+    return { prepare, adjust, startTimed, getState, getDisplayState, tick, receiveLine, allowCommand, onDisconnected, onTransportError,
         ownsHeightReply: () => protectedHeightReply };
 }
 

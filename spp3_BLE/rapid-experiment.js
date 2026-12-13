@@ -1,96 +1,18 @@
-// EXP03 uses the existing calibration view and queued firmware protocol.
-// Raw pressure/classification receipts remain separate; formal rows identify held predictions.
-function createRapidExperiment(root, options) {
+// EXP03 and EXP05 share the five-scan protocol, never the pending request or device cache.
+function createRapidDevice(options, invalidatePreparation) {
     const now = () => performance.now();
     const height = options.heightControl;
-    const send = options.sendRapidCommand;
-    const query = options.sendRapidQuery;
-    let calibration, pending = null, busy = false, preparedKey = '', overviewKey = '';
-    let drained = null;
-    let firmwareProfile = '', firmwareAnchors = {}, pose = '1', current = null;
-    let latest = null, message = '請先完成兩姿勢校正，並截圖儲存校正總覽。';
-    let chart = null, lastPoll = -Infinity, lastModelSession = null, viewedRunId = '';
-    const runs = [];
+    const send = options.sendRapidCommand, query = options.sendRapidQuery;
     const connected = () => Boolean(options.getSystemState().connected);
-    const view = document.getElementById('comfortExperimentTemplate').content.firstElementChild.cloneNode(true);
-    // Keep the calibration DOM, fields, suggestion and adjustments identical to EXP02.
-    view.querySelectorAll(':scope > section')[2].hidden = true;
-    view.querySelectorAll(':scope > section')[1].append(view.querySelector('#comfortStatus'));
-    view.classList.add('rapid-calibration');
-    view.querySelector(':scope > section').classList.add('rapid-subject');
-    const setup = document.createElement('details'); setup.className = 'rapid-setup'; setup.open = true;
-    const setupSummary = document.createElement('summary'); setupSummary.textContent = '受測者與校正';
-    setup.append(setupSummary, view);
-    const section = document.createElement('section'); section.className = 'comfort-section rapid-test';
-    section.innerHTML = `
-        <div class="rapid-heading">
-          <div><h4>20 筆雙模型姿勢辨識</h4><p data-rapid="fixed" class="pressure-run-summary">固定高度：尚未準備</p></div>
-          <div class="rapid-clock"><strong data-rapid="elapsed">00.0</strong><span>秒（含等待）</span></div>
-        </div>
-        <div class="comfort-buttons rapid-height-actions">
-          <button type="button" data-rapid="reset" hidden>重新建立此受試者校正</button>
-          <button type="button" class="primary" data-rapid="drain" disabled>受試者已離枕，抽乾並恢復開機高度</button>
-          <button type="button" data-rapid="abort" hidden>停止抽乾／充氣</button>
-          <button type="button" class="primary" data-rapid="prepare" disabled>套用姿勢一高度，準備測試</button>
-        </div>
-        <div class="rapid-pose-row">
-          <div class="comfort-buttons" role="group" aria-label="本輪睡姿">
-            <button type="button" data-rapid-pose="1" aria-pressed="true">姿勢一 · 仰躺</button>
-            <button type="button" data-rapid-pose="5" aria-pressed="false">姿勢五 · 正側躺</button>
-          </div>
-          <p data-rapid="progress">姿勢一：未完成 · 姿勢五：未完成</p>
-        </div>
-        <label><input type="checkbox" data-rapid="empty"> 已確認受試者離枕，準備以選定姿勢重新躺下</label>
-        <p class="pressure-field-hint">先確認即時壓力持續更新。頭部接觸枕頭時按開始，收滿20筆無歷史可用分類（含沿用）後停止；開頭無結果會延長等待。請維持指定姿勢並自然呼吸。</p>
-        <div class="comfort-buttons rapid-actions">
-          <button type="button" class="primary" data-rapid="start" disabled>開始記錄 20 筆</button>
-          <button type="button" data-rapid="stop" hidden>提前結束</button>
-          <button type="button" class="primary" data-rapid="finish" hidden>完成本輪</button>
-          <button type="button" data-rapid="retry" disabled>重新測試本輪</button>
-          <button type="button" data-rapid="export" disabled>儲存CSV、結果總覽與壓力曲線</button>
-        </div>
-        <p data-rapid="status" role="status" aria-live="polite"></p>
-        <div class="rapid-timing"><div class="rapid-checkpoints" data-rapid="checkpoints"></div></div>
-        <p data-rapid="live" class="pressure-field-hint">等待壓力與分類資料</p>
-        <p data-rapid="model-live" class="pressure-field-hint">等待模型結果</p>
-        <p data-rapid="quality" class="pressure-field-hint"></p>
-        <details class="rapid-disclosure" data-rapid-disclosure="records"><summary>壓力曲線、逐秒結果與各輪比較</summary>
-          <div class="rapid-detail-body">
-            <label class="rapid-run-picker">查看輪次 <select data-rapid="view-run" aria-label="查看記錄輪次"></select></label>
-            <div class="pressure-chart-wrap"><canvas data-rapid="chart" aria-label="含等待時間的 Monitor、Neck、Head ADC 曲線"></canvas></div>
-            <h4 class="rapid-seconds-title">正式第1～20筆分類結果（每秒一筆）</h4>
-            <div class="comfort-trial-table rapid-seconds-table"><table><thead><tr><th>正式筆／實際秒</th><th>無歷史</th><th>Group1機率</th><th>Group2機率</th><th>有歷史</th><th>Group1機率</th><th>Group2機率</th></tr></thead><tbody data-rapid="seconds"></tbody></table></div>
-            <p class="pressure-field-hint">Group1＝姿勢1、2；Group2＝姿勢3、4、5。第一筆有效無歷史結果所在秒起，每秒記錄一筆；無效或缺訊息沿用同輪、同分類工作該模型最近有效結果，計入可用筆數。沿用會標記來源，並非新推論；有歷史暖機保留，不等待有歷史滿20筆。原始事件CSV保存等待、暖機與無效資料。實際睡姿由操作者選擇，模型不細分五種姿勢。</p>
-            <h4>各輪正式第3、5、10、15、20筆比較（含沿用）</h4>
-            <div class="comfort-trial-table"><table><thead><tr><th>實際睡姿／輪次／模型</th><th>第3筆</th><th>第5筆</th><th>第10筆</th><th>第15筆</th><th>第20筆</th><th>狀態</th></tr></thead><tbody data-rapid="results"></tbody></table></div>
-          </div>
-        </details>
-        <details class="rapid-disclosure"><summary>操作與儲存說明</summary>
-          <div class="rapid-detail-body">
-            <p class="pressure-field-hint"><strong>開始前必須完成同一位受測者的姿勢一、姿勢五校正，並等待裝置確認兩組分類校正基準。</strong>無歷史與有歷史模型都需要這兩組基準；缺少任一組時無法開始測試。換人須重新校正。</p>
-            <p class="pressure-field-hint">兩種睡姿皆固定使用姿勢一校正高度。先儲存校正總覽，再請受試者離枕。裝置會逐顆抽乾氣囊，再充氣恢復開機高度；完成後才能套用姿勢一高度。全程請保持離枕。</p>
-            <p class="pressure-field-hint">本輪結束後可按「重新測試本輪」，保留原資料並選回同一姿勢。請先離枕、重新勾選確認，再於躺下時按「開始記錄20筆」。重測另增輪次，不覆蓋原輪，也不重新充放氣。</p>
-            <p class="pressure-field-hint">依姿勢一／姿勢五分別儲存CSV、結果總覽及每輪壓力曲線；檔名不含時間戳記。再次儲存會先確認更新同名檔，重測另增輪次，輪次編號沿用本頁整體順序。壓力與分類保留各自時間；離開或重新整理前請先儲存。不同實驗批次請選不同資料夾。</p>
-          </div>
-        </details>`;
-    const records = section.querySelector('[data-rapid-disclosure="records"]');
-    records.classList.add('rapid-records');
-    root.append(setup, section, records);
-    const n = id => root.querySelector(`[data-rapid="${id}"]`);
-    const info = () => calibration?.getCalibration();
-    const key = () => { const c = info(); return c?.valid ? JSON.stringify([c.subject, c.record.profile, c.record.anchors]) : ''; };
+    let pending = null, lastPoll = -Infinity;
+    let firmwareProfile = '', firmwareAnchors = {};
     const profileKey = c => JSON.stringify([c.subject, c.record?.profile || options.getUserProfile()]);
-    const active = () => Boolean(current?.recording || current?.awaitingConfirmation);
-    const locked = () => busy || active();
-    const cell = (run, second, kind) => rapidRowModelValues(rapidSecondRows(run)[second - 1], kind)[0];
-    const pressureFresh = () => latest && Number.isFinite(latest.receivedMonotonicMs) && now() >= latest.receivedMonotonicMs && now() - latest.receivedMonotonicMs < 3000;
-    const viewedRun = () => subjectRuns().find(r => r.id === viewedRunId) || subjectRuns().at(-1);
     function request(command, accept, timeout = 15000, poll) {
         if (pending) return Promise.reject(new Error('上一個裝置操作尚未完成'));
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 if (pending?.id) options.sendExperimentCommand(`EXP02,STOP,${pending.id}`);
-                drained = null;
+                invalidatePreparation(false);
                 fail(pending?.id ? '等待裝置回覆逾時，已送出停止指令；請確認裝置狀態後重新抽乾。' : '等待裝置回覆逾時，請重新確認連線與裝置狀態。');
             }, timeout);
             pending = { accept, resolve, reject, timer, poll, family: command.split(',')[0], id: command.startsWith('EXP02,') ? command.split(',')[2] : null };
@@ -110,8 +32,7 @@ function createRapidExperiment(root, options) {
         }
     }
     async function captureFirmwareAnchor(cal, report) {
-        preparedKey = overviewKey = '';
-        drained = null;
+        invalidatePreparation(true);
         await syncFirmwareProfile(cal);
         const target = cal.pose === '1' ? 'BSHS' : 'BLHL';
         const expected = { ...height.getState() }, profile = firmwareProfile;
@@ -165,6 +86,148 @@ function createRapidExperiment(root, options) {
             throw new Error(error.message + ' 已重新確認裝置狀態；請等待新壓力，重新勾選後再校正。');
         }
     }
+
+    function receive(line, a, receipt) {
+        if (pending) {
+            if (a[1] === 'ERR' && a[0] === pending.family && (!pending.id || a[2] === pending.id || a.length === 3)) fail(a[0] === 'EXP02' && a[2] === 'BAD_COMMAND' ? '目前韌體不支援分段抽乾流程，請使用 spp3_BLE_v4_model 配對韌體；準備測試仍保持停用。' : `裝置回覆：${line}`);
+            else {
+                try { if (pending.accept(a, receipt)) { const p = pending; pending = null; clearTimeout(p.timer); p.resolve(a); } }
+                catch (e) { fail(e.message); }
+            }
+        }
+    }
+    function checkProfile(c) {
+        if (firmwareProfile !== profileKey(c) || !firmwareAnchors.BSHS || !firmwareAnchors.BLHL) throw new Error('分類校正不屬於目前受試者，請重新校正兩個姿勢。');
+    }
+    async function verifyAnchors() {
+        for (const target of ['BSHS', 'BLHL']) {
+            const a = await request(`ANCHOR,GET,${target}`, a => a[0] === 'ANCHOR' && a[1] === 'OK' && a[2] === target && a.length === 8);
+            if (a.slice(3).join(',') !== firmwareAnchors[target]) throw new Error('韌體校正基準已變更，請重新校正。');
+        }
+    }
+    async function drain(id) {
+        let ack = false;
+        await request(`EXP02,DRAIN,${id}`, a => {
+            if (a.join(',') === `EXP02,ACK,${id},DRAIN`) ack = true;
+            return ack && a.join(',') === `EXP02,DRAINED,${id}`;
+        }, 660000, () => query(`EXP02,STATUS,${id}`));
+    }
+    async function fill(id, dryId, anchor, poseName) {
+        let ack = false;
+        await request(`EXP02,START,${id},HEIGHT_DRY,${anchor.head.toFixed(1)},${anchor.neck.toFixed(1)},${dryId}`, a => {
+            if (a.join(',') === `EXP02,ACK,${id},HEIGHT_DRY`) ack = true;
+            if (!(ack && a[0] === 'EXP02' && a[1] === 'DONE' && a[2] === id && a.length === 7)) return false;
+            if (Number(a[5]) !== anchor.head || Number(a[6]) !== anchor.neck) throw new Error(`裝置完成高度與${poseName}校正高度不符`);
+            return true;
+        }, 660000, () => query(`EXP02,STATUS,${id}`));
+        await height.prepare();
+    }
+    return {
+        request, fail, receive, syncFirmwareProfile, captureFirmwareAnchor,
+        checkProfile, verifyAnchors, drain, fill,
+        get pending() { return pending; },
+        get anchors() { return firmwareAnchors; },
+        reset() { firmwareProfile = ''; firmwareAnchors = {}; },
+        stopHeight() {
+            if (pending?.family === 'EXP02' && pending.id) options.sendExperimentCommand(`EXP02,STOP,${pending.id}`);
+        },
+        tick() {
+            if (pending?.poll && now() - lastPoll > 1000) { lastPoll = now(); pending.poll(); }
+        }
+    };
+}
+
+// EXP03 uses the existing calibration view and queued firmware protocol.
+// Raw pressure/classification receipts remain separate; formal rows identify held predictions.
+function createRapidExperiment(root, options) {
+    const now = () => performance.now();
+    const height = options.heightControl;
+    const send = options.sendRapidCommand;
+    const query = options.sendRapidQuery;
+    let calibration, busy = false, preparedKey = '', overviewKey = '';
+    let drained = null;
+    let pose = '1', current = null;
+    let latest = null, message = '請先完成兩姿勢校正，並截圖儲存校正總覽。';
+    let chart = null, lastModelSession = null, viewedRunId = '';
+    const runs = [];
+    const connected = () => Boolean(options.getSystemState().connected);
+    const view = document.getElementById('comfortExperimentTemplate').content.firstElementChild.cloneNode(true);
+    // Keep the calibration DOM, fields, suggestion and adjustments identical to EXP02.
+    view.querySelectorAll(':scope > section')[2].hidden = true;
+    view.querySelectorAll(':scope > section')[1].append(view.querySelector('#comfortStatus'));
+    view.classList.add('rapid-calibration');
+    view.querySelector(':scope > section').classList.add('rapid-subject');
+    const setup = document.createElement('details'); setup.className = 'rapid-setup'; setup.open = true;
+    const setupSummary = document.createElement('summary'); setupSummary.textContent = '受測者與校正';
+    setup.append(setupSummary, view);
+    const section = document.createElement('section'); section.className = 'comfort-section rapid-test';
+    section.innerHTML = `
+        <div class="rapid-heading">
+          <div><h4>20 筆雙模型姿勢辨識</h4><p data-rapid="fixed" class="pressure-run-summary">固定高度：尚未準備</p></div>
+          <div class="rapid-clock"><strong data-rapid="elapsed">00.0</strong><span>秒（含等待）</span></div>
+        </div>
+        <div class="comfort-buttons rapid-height-actions">
+          <button type="button" data-rapid="reset" hidden>重新建立此受試者校正</button>
+          <button type="button" class="primary" data-rapid="drain" disabled>受試者已離枕，抽乾並恢復開機高度</button>
+          <button type="button" data-rapid="abort" hidden>停止抽乾／充氣</button>
+          <button type="button" class="primary" data-rapid="prepare" disabled>套用姿勢一高度，準備測試</button>
+        </div>
+        <div class="rapid-pose-row">
+          <div class="comfort-buttons" role="group" aria-label="本輪睡姿">
+            <button type="button" data-rapid-pose="1" aria-pressed="true">姿勢一 · 仰躺</button>
+            <button type="button" data-rapid-pose="5" aria-pressed="false">姿勢五 · 正側躺</button>
+          </div>
+          <p data-rapid="progress">姿勢一：未完成 · 姿勢五：未完成</p>
+        </div>
+        <label><input type="checkbox" data-rapid="empty"> 已確認受試者離枕，準備以選定姿勢重新躺下</label>
+        <p class="pressure-field-hint">先確認即時壓力持續更新。頭部接觸枕頭時按開始，收滿20筆無歷史可用分類（含沿用）後停止；開頭無結果會延長等待。請維持指定姿勢並自然呼吸。</p>
+        <div class="comfort-buttons rapid-actions">
+          <button type="button" class="primary" data-rapid="start" disabled>開始記錄 20 筆</button>
+          <button type="button" data-rapid="stop" hidden>提前結束</button>
+          <button type="button" class="primary" data-rapid="finish" hidden>完成本輪</button>
+          <button type="button" data-rapid="retry" disabled>重新測試本輪</button>
+          <button type="button" data-rapid="export" disabled>儲存CSV、結果總覽與壓力曲線</button>
+        </div>
+        <p data-rapid="status" role="status" aria-live="polite"></p>
+        <div class="rapid-timing"><div class="rapid-checkpoints" data-rapid="checkpoints"></div></div>
+        <p data-rapid="live" class="pressure-field-hint">等待壓力與分類資料</p>
+        <div data-rapid="model-live" class="pressure-field-hint">等待模型結果</div>
+        <p data-rapid="quality" class="pressure-field-hint"></p>
+        <details class="rapid-disclosure" data-rapid-disclosure="records"><summary>壓力曲線、逐秒結果與各輪比較</summary>
+          <div class="rapid-detail-body">
+            <label class="rapid-run-picker">查看輪次 <select data-rapid="view-run" aria-label="查看記錄輪次"></select></label>
+            <div class="pressure-chart-wrap"><canvas data-rapid="chart" aria-label="含等待時間的 Monitor、Neck、Head ADC 曲線"></canvas></div>
+            <h4 class="rapid-seconds-title">正式第1～20筆分類結果（每秒一筆）</h4>
+            <div class="comfort-trial-table rapid-seconds-table"><table><thead><tr><th>正式筆／實際秒</th><th>無歷史</th><th>Group1機率</th><th>Group2機率</th><th>有歷史</th><th>Group1機率</th><th>Group2機率</th></tr></thead><tbody data-rapid="seconds"></tbody></table></div>
+            <p class="pressure-field-hint">Group1＝姿勢1、2；Group2＝姿勢3、4、5。第一筆有效無歷史結果所在秒起，每秒記錄一筆；無效或缺訊息沿用同輪、同分類工作該模型最近有效結果，計入可用筆數。沿用會標記來源，並非新推論；有歷史暖機保留，不等待有歷史滿20筆。原始事件CSV保存等待、暖機與無效資料。實際睡姿由操作者選擇，模型不細分五種姿勢。</p>
+            <h4>各輪正式第3、5、10、15、20筆比較（含沿用）</h4>
+            <div class="comfort-trial-table"><table><thead><tr><th>實際睡姿／輪次／模型</th><th>第3筆</th><th>第5筆</th><th>第10筆</th><th>第15筆</th><th>第20筆</th><th>狀態</th></tr></thead><tbody data-rapid="results"></tbody></table></div>
+          </div>
+        </details>
+        <details class="rapid-disclosure"><summary>操作與儲存說明</summary>
+          <div class="rapid-detail-body">
+            <p class="pressure-field-hint"><strong>開始前必須完成同一位受測者的姿勢一、姿勢五校正，並等待裝置確認兩組分類校正基準。</strong>無歷史與有歷史模型都需要這兩組基準；缺少任一組時無法開始測試。換人須重新校正。</p>
+            <p class="pressure-field-hint">兩種睡姿皆固定使用姿勢一校正高度。先儲存校正總覽，再請受試者離枕。裝置會逐顆抽乾氣囊，再充氣恢復開機高度；完成後才能套用姿勢一高度。全程請保持離枕。</p>
+            <p class="pressure-field-hint">本輪結束後可按「重新測試本輪」，保留原資料並選回同一姿勢。請先離枕、重新勾選確認，再於躺下時按「開始記錄20筆」。重測另增輪次，不覆蓋原輪，也不重新充放氣。</p>
+            <p class="pressure-field-hint">依姿勢一／姿勢五分別儲存CSV、結果總覽及每輪壓力曲線；檔名不含時間戳記。再次儲存會先確認更新同名檔，重測另增輪次，輪次編號沿用本頁整體順序。壓力與分類保留各自時間；離開或重新整理前請先儲存。不同實驗批次請選不同資料夾。</p>
+          </div>
+        </details>`;
+    const records = section.querySelector('[data-rapid-disclosure="records"]');
+    records.classList.add('rapid-records');
+    root.append(setup, section, records);
+    const n = id => root.querySelector(`[data-rapid="${id}"]`);
+    const info = () => calibration?.getCalibration();
+    const key = () => { const c = info(); return c?.valid ? JSON.stringify([c.subject, c.record.profile, c.record.anchors]) : ''; };
+    const active = () => Boolean(current?.recording || current?.awaitingConfirmation);
+    const locked = () => busy || active();
+    const cell = (run, second, kind) => rapidRowModelValues(rapidSecondRows(run)[second - 1], kind)[0];
+    const pressureFresh = () => latest && Number.isFinite(latest.receivedMonotonicMs) && now() >= latest.receivedMonotonicMs && now() - latest.receivedMonotonicMs < 3000;
+    const viewedRun = () => subjectRuns().find(r => r.id === viewedRunId) || subjectRuns().at(-1);
+    const device = createRapidDevice(options, capturing => {
+        if (capturing) preparedKey = overviewKey = '';
+        drained = null;
+    });
+    const { request, fail, syncFirmwareProfile, captureFirmwareAnchor } = device;
     calibration = createComfortExperiment(view, {
         ...options, calibrationOnly: true, experimentId: '03', folderId: 'ipillow-experiment-03',
         calibrationDescription: '校正值為按下「校正完成」後，ESP32 收取五筆有效新讀值的模型平均；卡片、總覽與模型使用相同基準。時間為基準讀回時間。',
@@ -185,10 +248,10 @@ function createRapidExperiment(root, options) {
             state.head === c.record.anchors['1'].head && state.neck === c.record.anchors['1'].neck);
     };
     const canRetry = () => Boolean(current && current.subject === info()?.subject && !current.recording &&
-        !busy && !pending && !calibration.isBusy() && fixedReady());
+        !busy && !device.pending && !calibration.isBusy() && fixedReady());
     n('reset').addEventListener('click', () => {
         if (locked()) return;
-        drained = null; preparedKey = overviewKey = firmwareProfile = ''; firmwareAnchors = {};
+        drained = null; preparedKey = overviewKey = ''; device.reset();
         calibration.resetCalibration(); message = '請以更新後的個人資料重新完成兩姿勢校正。'; render();
     });
     n('drain').addEventListener('click', () => {
@@ -198,40 +261,26 @@ function createRapidExperiment(root, options) {
             drained = null; preparedKey = ''; n('empty').checked = false;
             message = '正在逐顆抽乾氣囊並充氣恢復開機高度，請受試者保持離枕；等待裝置完成回報。';
             render();
-            let ack = false;
-            await request(`EXP02,DRAIN,${id}`, a => {
-                if (a.join(',') === `EXP02,ACK,${id},DRAIN`) ack = true;
-                return ack && a.join(',') === `EXP02,DRAINED,${id}`;
-            }, 660000, () => query(`EXP02,STATUS,${id}`));
+            await device.drain(id);
             if (key() !== k || !connected()) throw new Error('受試者或校正資料已變更，請重新儲存總覽並抽乾。');
             drained = { key: k, id };
             message = '已恢復開機高度。請保持離枕，可以按「套用姿勢一高度，準備測試」。';
         });
     });
     n('abort').addEventListener('click', () => {
-        if (pending?.family === 'EXP02' && pending.id) options.sendExperimentCommand(`EXP02,STOP,${pending.id}`);
+        device.stopHeight();
     });
     n('prepare').addEventListener('click', () => {
         if (locked() || !key() || overviewKey !== key() || drained?.key !== key()) return;
         operate(async () => {
             const c = info(), k = key();
-            if (firmwareProfile !== profileKey(c) || !firmwareAnchors.BSHS || !firmwareAnchors.BLHL) throw new Error('分類校正不屬於目前受試者，請重新校正兩個姿勢。');
+            device.checkProfile(c);
             message = '確認分類基準，套用姿勢一高度，等待裝置到位…';
-            for (const target of ['BSHS', 'BLHL']) {
-                const a = await request(`ANCHOR,GET,${target}`, a => a[0] === 'ANCHOR' && a[1] === 'OK' && a[2] === target && a.length === 8);
-                if (a.slice(3).join(',') !== firmwareAnchors[target]) throw new Error('韌體校正基準已變更，請重新校正。');
-            }
+            await device.verifyAnchors();
             const anchor = c.record.anchors['1'], dryId = drained.id;
             drained = null; // A failed/interrupted fill must start with a new drain.
             const id = 'F03' + Date.now().toString(36).toUpperCase();
-            let ack = false;
-            await request(`EXP02,START,${id},HEIGHT_DRY,${anchor.head.toFixed(1)},${anchor.neck.toFixed(1)},${dryId}`, a => {
-                if (a.join(',') === `EXP02,ACK,${id},HEIGHT_DRY`) ack = true;
-                if (!(ack && a[0] === 'EXP02' && a[1] === 'DONE' && a[2] === id && a.length === 7)) return false;
-                if (Number(a[5]) !== anchor.head || Number(a[6]) !== anchor.neck) throw new Error('裝置完成高度與姿勢一校正高度不符');
-                return true;
-            }, 660000, () => query(`EXP02,STATUS,${id}`));
-            await height.prepare();
+            await device.fill(id, dryId, anchor, '姿勢一');
             if (key() !== k) throw new Error('受試者或校正資料已改變，請重新儲存校正總覽');
             preparedKey = k; n('empty').checked = false;
             message = '姿勢一高度已到位。請選睡姿並勾選離枕確認，再請受試者躺下，操作者按開始記錄。';
@@ -248,7 +297,7 @@ function createRapidExperiment(root, options) {
         if (!pressureFresh()) { message = '尚未收到近期壓力，請確認三顆ADC持續更新後再開始。'; render(); return; }
         const c = info(), startedAt = new Date().toISOString();
         const run = current = { subject: c.subject, profile: { ...c.record.profile }, calibration: JSON.parse(JSON.stringify(c.record.anchors)),
-            firmwareCalibration: Object.fromEntries(Object.entries(firmwareAnchors).map(([name, value]) => [name, value.split(',').map(Number)])),
+            firmwareCalibration: Object.fromEntries(Object.entries(device.anchors).map(([name, value]) => [name, value.split(',').map(Number)])),
             dataOrigin: options.simulated ? 'SIMULATED' : 'DEVICE', pose, head: height.getState().head, neck: height.getState().neck,
             id: startedAt + '-' + (runs.length + 1), startedAt, start: now(), recording: true, awaitingConfirmation: false,
             events: [], duration_ms: 0, status: '記錄中', classificationStarted: false, session: null, lastSequence: null, blockedSession: lastModelSession };
@@ -335,7 +384,7 @@ function createRapidExperiment(root, options) {
         n('reset').hidden = !c?.record || c.valid; n('reset').disabled = locked();
         n('drain').disabled = locked() || !connected() || !k || overviewKey !== k;
         n('prepare').disabled = locked() || !connected() || !k || overviewKey !== k || drained?.key !== k;
-        n('abort').hidden = !busy || pending?.family !== 'EXP02';
+        n('abort').hidden = !busy || device.pending?.family !== 'EXP02';
         n('fixed').textContent = c?.valid ? `固定高度：姿勢一　Head ${c.record.anchors['1'].head} cm／Neck ${c.record.anchors['1'].neck} cm · ${ready ? '已到位' : '尚未準備或待確認'}` : '固定高度：尚未準備';
         n('start').disabled = locked() || !ready || !n('empty').checked || !pressureFresh();
         n('retry').disabled = !canRetry();
@@ -373,8 +422,18 @@ function createRapidExperiment(root, options) {
             const start = rapidFormalStart(viewing);
             n('quality').textContent = `${start === null ? (viewing.recording ? '等待第一筆有效無歷史結果；時間持續延長' : '本輪結束前未取得有效無歷史結果') : `開頭等待 ${start / 1000} 秒`}。無歷史可用 ${q.staticValid}/20 筆（新 ${q.staticFresh}＋沿用 ${q.staticHeld}）；有歷史可用 ${q.historyValid} 筆（新 ${q.historyFresh}＋沿用 ${q.historyHeld}，暖機不計）。`;
             const last = rapidSecondRows(viewing).filter(r => r.actualSecond !== null && (r.actualSecond - 1) * 1000 < passed).at(-1);
-            n('model-live').textContent = last && connected() && ready
-                ? `最近結果｜無歷史：${rapidRowModelValues(last, 'staticModel')[0]}；有歷史：${rapidRowModelValues(last, 'historyModel')[0]}` : '等待第一筆有效無歷史結果';
+            const comparison = n('model-live');
+            if (last && connected() && ready) {
+                if (!comparison.childElementCount) {
+                    comparison.innerHTML = ['無歷史', '有歷史'].map(name =>
+                        `<div>${name} · <b></b><div class="model-confidence"></div></div>`).join('');
+                }
+                ['staticModel', 'historyModel'].forEach((kind, i) => {
+                    const column = comparison.children[i];
+                    column.querySelector('b').textContent = rapidRowModelValues(last, kind)[0];
+                    renderModelConfidence(column.querySelector('.model-confidence'), last[kind].model, last[kind].status === 'HELD');
+                });
+            } else comparison.textContent = '等待第一筆有效無歷史結果';
         } else { n('quality').textContent = ''; n('model-live').textContent = '等待模型結果'; }
         if (root.isConnected && typeof Chart === 'function') {
             chart ||= new Chart(n('chart'), { type: 'line', data: { datasets: [] }, options: rapidChartOptions() });
@@ -385,13 +444,7 @@ function createRapidExperiment(root, options) {
     }
     function receiveLine(line, receipt = null) {
         const a = line.split(',').map(s => s.trim());
-        if (pending) {
-            if (a[1] === 'ERR' && a[0] === pending.family && (!pending.id || a[2] === pending.id || a.length === 3)) fail(a[0] === 'EXP02' && a[2] === 'BAD_COMMAND' ? '目前韌體不支援分段抽乾流程，請使用 spp3_BLE_v4_model 配對韌體；準備測試仍保持停用。' : `裝置回覆：${line}`);
-            else {
-                try { if (pending.accept(a, receipt)) { const p = pending; pending = null; clearTimeout(p.timer); p.resolve(a); } }
-                catch (e) { fail(e.message); }
-            }
-        }
+        device.receive(line, a, receipt);
         if (a[0] !== 'CLASSIFY' || a[1] !== 'DATA' || !receipt || !Number.isFinite(receipt.receivedMonotonicMs)) return;
         const result = parseDualPoseResult(line);
         if (!result) return;
@@ -416,7 +469,7 @@ function createRapidExperiment(root, options) {
     setInterval(() => {
         if (!root.isConnected) return;
         if (locked() || preparedKey) height.tick();
-        if (pending?.poll && now() - lastPoll > 1000) { lastPoll = now(); pending.poll(); }
+        device.tick();
         if (current?.recording) {
             if (!fixedReady()) { message = '裝置高度、控制狀態或受試者資料變更，本輪已中止。'; stop('狀態變更中止'); }
             else {
@@ -429,13 +482,21 @@ function createRapidExperiment(root, options) {
     return {
         refresh: () => calibration.refresh(), isBusy: () => locked() || calibration.isBusy(), isRunning: () => Boolean(current?.recording),
         ownsClassification: () => locked() || calibration.isBusy(),
+        // Another experiment has replaced the device's USER/anchors. Keep the recorded runs.
+        invalidateDeviceCalibration() {
+            device.reset();
+            preparedKey = overviewKey = '';
+            drained = null;
+            n('empty').checked = false;
+            if (info()?.record) message = '裝置校正已變更，請重新校正兩姿勢。';
+        },
         getUiState: () => ({ status: current?.recording ? 'running' : 'idle', statusText: current?.recording ? '累積20筆可用分類中' : preparedKey ? '已準備測試' : '待準備', hint: '校正 → 儲存總覽 → 離枕、抽乾並恢復開機高度 → 套用姿勢一高度 → 勾選確認 → 躺下記錄20筆（開頭等待會延長）。' }),
         receivePressure: sample => {
             if (![sample.monitor_adc, sample.neck_adc, sample.head_adc, sample.receivedMonotonicMs].every(Number.isFinite)) return;
             calibration.receivePressure(sample); latest = sample;
             if (current?.recording) { const t = sample.receivedMonotonicMs - current.start; if (t >= 0 && t <= rapidEndMs(current)) current.events.push({ ...sample, type: 'pressure', elapsed_ms: t, received_at: sample.timestamp_iso }); }
         }, receiveLine,
-        onDisconnected: () => { drained = null; preparedKey = ''; firmwareProfile = ''; firmwareAnchors = {}; fail('BLE 已斷線'); if (current?.recording) stop('BLE 斷線中止'); calibration.onDisconnected(); message = 'BLE 已斷線。重新連線後請重新校正，再儲存校正總覽。'; },
+        onDisconnected: () => { drained = null; preparedKey = ''; device.reset(); fail('BLE 已斷線'); if (current?.recording) stop('BLE 斷線中止'); calibration.onDisconnected(); message = '上次連線已中斷。請確認 BLE 連線，重新校正並儲存總覽。'; },
         needsLeaveProtection: () => runs.length > 0 || calibration.needsLeaveProtection()
     };
 }

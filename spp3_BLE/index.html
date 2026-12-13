@@ -16,47 +16,67 @@ https://fustyles.github.io/webduino/WebSerial.html
 -->
 
 <!DOCTYPE HTML>
-<html>
+<html lang="zh-Hant">
 
 <head>
 	<title>台科大智慧枕墊資料收集系統</title>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<link rel="stylesheet" href="./styles.css">
+	<link rel="stylesheet" href="./workspace.css?v=studio">
+	<link rel="icon" href="./ipillow.svg">
 </head>
 
 <body>
 	<header id="title">
-		<span>台科大智慧枕墊資料收集系統</span>
-		<button id="chartSidebarToggle" class="chart-sidebar-toggle" type="button" aria-expanded="true" aria-controls="chartPanel" aria-label="收合線圖監測側欄" title="收合線圖監測側欄">線圖監測</button>
+		<div class="brand"><strong>iPillow</strong><span>台科大智慧枕墊資料收集系統</span></div>
+		<nav aria-label="工作區導覽">
+			<a href="#deviceSetup">裝置</a>
+			<a href="#userSetup">使用者</a>
+			<a href="#poseModelPanel">校正與分類</a>
+			<a href="#experimentHub">實驗專區</a>
+			<a href="#captureWorkspace">截圖精靈</a>
+			<a href="#messageLog">訊息紀錄</a>
+		</nav>
+		<div class="toolbar-actions">
+			<span id="bleStatus" role="status" data-state="offline">BLE 未連線</span>
+			<button id="exitExperiment" type="button" hidden>返回主頁</button>
+			<button id="chartSidebarToggle" class="chart-sidebar-toggle" type="button" aria-expanded="true" aria-controls="chartPanel" aria-label="收合線圖監測側欄" title="收合線圖監測側欄"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM14 4v16"/></svg>線圖監測</button>
+			<div class="switch-set" role="group" aria-label="外觀">
+				<button type="button" data-theme="light" aria-pressed="true"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19"/></svg>淺色</button>
+				<button type="button" data-theme="dark" aria-pressed="false"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></svg>深色</button>
+			</div>
+		</div>
 	</header>
 
 	<main id="appLayout" class="app-layout">
 		<aside class="left-panel">
-			<section class="panel-card status-card device-status-card">
-				<h2>裝置連線、指令與狀態</h2>
+			<section id="deviceSetup" class="panel-card status-card device-status-card">
+				<div class="device-heading">
+					<h2><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 14h1m4 0h3"/></svg>裝置連線</h2>
+					<div class="device-readout">
+						<label for="systemStateDisplay">裝置狀態</label>
+						<input type="text" id="systemStateDisplay" readonly placeholder="—">
+					</div>
+				</div>
+				<p id="connectionNote" class="local-feedback" role="status"></p>
 				<div class="device-main-row">
 					<div class="connection-actions">
-						<button id="serial_request_port" class="primary">Connect BLE</button>
-						<button id="serial_close_port">Disconnect</button>
+						<button id="serial_request_port" class="primary"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M6 6l12 11-6 5V2l6 5L6 18"/></svg>連接 BLE</button>
+						<button id="serial_close_port"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M9 14l6-6M12 5l2-2a5 5 0 0 1 7 7l-2 2M5 12l-2 2a5 5 0 0 0 7 7l2-2M4 4l3 3m10 10 3 3"/></svg>中斷連線</button>
+						<button id="syncTime"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 10A9 9 0 0 1 19 6l2 3m0-5v5h-5m5 5A9 9 0 0 1 5 18l-2-3m0 5v-5h5"/></svg>同步 UTC 時間</button>
+						<button id="exportData"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>匯出資料</button>
 					</div>
 					<div class="device-state-strip">
-						<label for="systemStateDisplay">State:</label>
-						<input type="text" id="systemStateDisplay" readonly>
 						<div class="indicator-container">
-							<div id="led_s1" class="indicator" title="Motor">S1</div>
-							<div id="led_s2" class="indicator" title="Detect Valve">S2</div>
-							<div id="led_s3" class="indicator" title="Neck Valve">S3</div>
-							<div id="led_s4" class="indicator" title="Head Valve">S4</div>
-							<div id="led_s5" class="indicator" title="Pump In">S5</div>
-							<div id="led_s6" class="indicator" title="Pump In">S6</div>
+							<div id="led_s1" class="indicator" title="馬達"><b><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M4 6h13v12H4zM17 9h3v6h-3M4 9H2m0 6h2M8 9v6m5-6v6m-7 6h10"/></svg>S1</b><span>馬達</span><small>未連線</small></div>
+							<div id="led_s2" class="indicator" title="監測閥 V1"><b><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 9l18 10V9L3 19zM12 14V5M8 5h8"/></svg>S2</b><span>監測閥</span><small>未連線</small></div>
+							<div id="led_s3" class="indicator" title="頸部閥 V2"><b><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 9l18 10V9L3 19zM12 14V5M8 5h8"/></svg>S3</b><span>頸部閥</span><small>未連線</small></div>
+							<div id="led_s4" class="indicator" title="頭部閥 V3"><b><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 9l18 10V9L3 19zM12 14V5M8 5h8"/></svg>S4</b><span>頭部閥</span><small>未連線</small></div>
+							<div id="led_s5" class="indicator" title="氣路閥 V4"><b><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 9l18 10V9L3 19zM12 14V5M8 5h8"/></svg>S5</b><span>氣路閥 V4</span><small>未連線</small></div>
+							<div id="led_s6" class="indicator" title="氣路閥 V5"><b><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 9l18 10V9L3 19zM12 14V5M8 5h8"/></svg>S6</b><span>氣路閥 V5</span><small>未連線</small></div>
 						</div>
 					</div>
-						<div class="status-actions">
-							<button id="syncTime">Sync UTC Time</button>
-							<button id="exportData">Export Data</button>
-							<div id="syncTimeAck" class="mode-ack">時間同步狀態：尚未同步</div>
-						</div>
+					<div class="status-actions"><div id="syncTimeAck" role="status" class="mode-ack">時間同步狀態：尚未同步</div></div>
 				</div>
 
 				<div class="device-detail-row">
@@ -79,11 +99,12 @@ https://fustyles.github.io/webduino/WebSerial.html
 							<input type="text" id="serial_uint8" value="" placeholder="例如: 1,2,3">
 						</div>
 						<button id="serial_sendUint8" class="full">Send Uint8Array</button>
+						<p id="commandFeedback" class="local-feedback" role="status"></p>
 					</details>
 
 					<details class="manual-control-block manual-control-details">
 						<summary class="manual-control-summary">
-							<span>ESP32 Manual 控制</span>
+							<span>ESP32 手動控制</span>
 							<span id="espManualStatus" class="pill pill-pending">未進入</span>
 						</summary>
 						<div class="manual-command-grid">
@@ -105,21 +126,21 @@ https://fustyles.github.io/webduino/WebSerial.html
 							<input type="number" id="manualStartupNeck" value="10.0" min="10" max="14" step="0.5">
 						</div>
 						<button id="manualStartupBtn" type="button" class="full">離開 ESP32 Manual 並回開機流程</button>
-						<div id="espManualAck" class="mode-ack">ESP32 Manual 狀態：尚未送出</div>
+						<div id="espManualAck" role="status" class="mode-ack">ESP32 Manual 狀態：尚未送出</div>
 					</details>
 				</div>
 			</section>
 
-			<section class="panel-card user-accordion">
+			<section id="userSetup" class="panel-card user-accordion">
 				<div class="accordion-header">
-					<h2>使用者資料</h2>
+					<h2><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 6 0 0 1 16 0"/></svg>使用者資料</h2>
 					<button id="userAccordionToggle" type="button" class="accordion-toggle" aria-expanded="true" aria-controls="userAccordionBody">收合</button>
 				</div>
 				<div id="userAccordionBody" class="accordion-body">
 				<form id="userForm">
 					<div class="user-input-fields">
 					<div class="form-group gender-group">
-						<span class="gender-label">生理性別：</span>
+						<span class="gender-label">生理性別</span>
 						<div class="gender-options">
 							<label for="female">
 								<input type="radio" name="gender" value="female" id="female" required>
@@ -132,15 +153,15 @@ https://fustyles.github.io/webduino/WebSerial.html
 						</div>
 					</div>
 					<div class="form-group">
-						<label for="age">年齡：</label>
+						<label for="age">年齡</label>
 						<input type="number" id="age" required>
 					</div>
 					<div class="form-group">
-						<label for="height">身高（公分）：</label>
+						<label for="height">身高（cm）</label>
 						<input type="number" id="height" required>
 					</div>
 					<div class="form-group">
-						<label for="weight">體重（公斤）：</label>
+						<label for="weight">體重（kg）</label>
 						<input type="number" id="weight" required>
 					</div>
 					</div>
@@ -149,7 +170,8 @@ https://fustyles.github.io/webduino/WebSerial.html
 							<button id="openCalibBtn" type="button">初始校正</button>
 							<button id="openModalBtn" type="button">微調</button>
 						</div>
-						<div id="userSetAck" class="mode-ack">使用者資料狀態：尚未設定</div>
+						<p id="userFeedback" class="local-feedback" role="status"></p>
+						<div id="userSetAck" role="status" class="mode-ack">使用者資料狀態：尚未設定</div>
 						<div id="userDimensionSummary" class="user-dimension-summary">目前估算尺寸：頭寬 - mm ｜ 頸寬 - mm ｜ 肩寬 - mm</div>
 					</form>
 				</div>
@@ -157,7 +179,7 @@ https://fustyles.github.io/webduino/WebSerial.html
 
 			<section class="panel-card status-accordion" id="poseModelPanel">
 				<div class="accordion-header">
-					<h2>校正與分類狀態</h2>
+					<h2><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h10m4 0h4M9 4h4v6H9zm4 10h4v6h-4z"/></svg>校正與分類狀態</h2>
 					<button id="statusAccordionToggle" type="button" class="accordion-toggle" aria-expanded="true" aria-controls="statusAccordionBody">收合</button>
 				</div>
 				<div id="statusAccordionBody" class="accordion-body">
@@ -171,7 +193,7 @@ https://fustyles.github.io/webduino/WebSerial.html
 						<button id="autoModeBtn" type="button">開始辨識</button>
 					</div>
 					<div id="controlModeHint" class="calib-hint">完成兩組校正基準後可開始辨識；此版本僅分類，不會自動調整高度。</div>
-					<div id="controlModeAck" class="mode-ack">辨識指令狀態：尚未送出</div>
+					<div id="controlModeAck" role="status" class="mode-ack">辨識指令狀態：尚未送出</div>
 				</div>
 				<div class="calib-top-row">
 					<div class="state-table">
@@ -200,6 +222,7 @@ https://fustyles.github.io/webduino/WebSerial.html
                     <div class="info-block pose-model-result">
                         <div class="info-title">無歷史</div>
                         <div class="pose-model-group" data-pose-model="static-group">—</div>
+                        <div class="model-confidence" data-confidence="static" hidden></div>
                         <div class="pose-model-status" data-pose-model="static-status">尚未開始</div>
                         <div class="kv"><span>Group1 機率</span><span data-pose-model="static-p1">—</span></div>
                         <div class="kv"><span>Group2 機率</span><span data-pose-model="static-p2">—</span></div>
@@ -207,6 +230,7 @@ https://fustyles.github.io/webduino/WebSerial.html
                     <div class="info-block pose-model-result">
                         <div class="info-title">有歷史</div>
                         <div class="pose-model-group" data-pose-model="history-group">—</div>
+                        <div class="model-confidence" data-confidence="history" hidden></div>
                         <div class="pose-model-status" data-pose-model="history-status">尚未開始</div>
                         <div class="kv"><span>Group1 機率</span><span data-pose-model="history-p1">—</span></div>
                         <div class="kv"><span>Group2 機率</span><span data-pose-model="history-p2">—</span></div>
@@ -220,16 +244,54 @@ https://fustyles.github.io/webduino/WebSerial.html
 				</div>
 			</section>
 
-			<section class="panel-card capture-wizard-card capture-accordion">
+			<section id="experimentHub" class="panel-card experiment-hub-card" aria-labelledby="experimentHubHeading">
 				<div class="accordion-header">
-					<h2>截圖精靈</h2>
+					<h2 id="experimentHubHeading"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v6l-6 9q-1 3 2 3h12q3 0 2-3l-6-9V3M8 14h8"/></svg>實驗專區</h2>
+					<div class="experiment-actions">
+						<button id="expandExperiment" type="button" hidden>展開工作區</button>
+						<button id="experimentAccordionToggle" type="button" class="accordion-toggle" aria-expanded="false" aria-controls="experimentAccordionBody">展開</button>
+					</div>
+				</div>
+				<div id="experimentAccordionBody" class="accordion-body is-collapsed">
+					<div class="experiment-navigation" role="group" aria-label="切換實驗">
+						<button id="experimentPrev" type="button" aria-label="上一個實驗" disabled>‹</button>
+						<span id="experimentCounter" aria-live="polite" aria-atomic="true">實驗 01 / 09</span>
+						<button id="experimentNext" type="button" aria-label="下一個實驗">›</button>
+					</div>
+					<h3 id="experimentTitle" class="experiment-title">Experiment 01</h3>
+					<div class="form-group experiment-select-row">
+						<label for="experimentSelect" hidden>實驗選擇</label>
+						<select id="experimentSelect"></select>
+					</div>
+					<div class="experiment-status-row">
+						<span>實驗狀態</span>
+						<span id="experimentStatus" class="pill pill-pending" role="status">尚未開始</span>
+					</div>
+					<section id="experimentContent" class="experiment-content" aria-labelledby="experimentContentHeading">
+						<h3 id="experimentContentHeading" class="experiment-content-heading" hidden>實驗操作</h3>
+						<p id="experimentGuide" role="status" hidden></p>
+						<div id="experimentView"></div>
+					</section>
+					<p id="experimentHint" class="experiment-hint">此實驗的操作流程尚未設定，暫無法開始。</p>
+					<div class="button-row experiment-controls">
+						<button id="experimentStart" type="button" class="primary" aria-describedby="experimentHint" disabled>開始實驗</button>
+						<button id="experimentFinish" type="button" disabled>結束實驗</button>
+						<button id="experimentExport" type="button" disabled hidden>匯出 CSV＋線圖</button>
+						<button id="experimentRetry" type="button" aria-describedby="experimentHint" disabled hidden>重新測試本輪</button>
+					</div>
+				</div>
+			</section>
+
+			<section id="captureWorkspace" class="panel-card capture-wizard-card capture-accordion">
+				<div class="accordion-header">
+					<h2><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v12H3zM16 14a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/></svg>截圖精靈</h2>
 					<div class="accordion-actions">
 						<button id="captureAccordionToggle" type="button" class="accordion-toggle" aria-expanded="true" aria-controls="captureAccordionBody">收合</button>
 					</div>
 				</div>
 				<div id="captureAccordionBody" class="accordion-body">
 					<div id="captureStatusBanner" class="capture-status-banner pending" role="status" aria-live="polite">
-						<span id="captureStatusBannerText">⚠ 請先選擇資料夾</span>
+						<span id="captureStatusBannerText">請先選擇資料夾</span>
 					</div>
 					<div class="capture-wizard-stack capture-collapse-details">
 						<!-- 設定橫列工具欄 -->
@@ -254,11 +316,11 @@ https://fustyles.github.io/webduino/WebSerial.html
 
 									<div class="capture-bar-field capture-bar-folder-field">
 										<button id="captureFolderBtn" type="button" class="capture-toolbar-folder" title="選擇資料夾">
-											<span id="captureFolderPath" class="capture-toolbar-path">📁 選擇資料夾</span>
+											<span id="captureFolderPath" class="capture-toolbar-path">選擇資料夾</span>
 										</button>
 									</div>
 
-								<button id="captureBuildRunBtn" type="button" class="primary capture-toolbar-start-btn">▶ 開始</button>
+								<button id="captureBuildRunBtn" type="button" class="primary capture-toolbar-start-btn">開始</button>
 							</div>
 							<div id="captureConfigSummary" class="capture-config-summary capture-bar-summary is-collapsed">
 								<span class="capture-bar-summary-text">本輪設定已鎖定 · 資料夾 <strong id="captureSummaryFolder">-</strong></span>
@@ -359,34 +421,31 @@ https://fustyles.github.io/webduino/WebSerial.html
 				</div>
 			</section>
 
-			<section class="panel-card monitor-card">
-				<h2>高度與壓力監測</h2>
+			<section id="monitorWorkspace" class="panel-card monitor-card">
+				<h2><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M4 6l3-3 3 3m-3-3v18m-3-3 3 3 3-3m4-14h6m-6 8h4m-4 8h6"/></svg>高度與壓力監測</h2>
+				<p id="monitorFreshness" class="updated">等待壓力資料</p>
 				<div class="monitor-current-grid">
 					<div class="monitor-tile">
-						<div class="monitor-label">Monitor 壓力</div>
+						<div class="monitor-label">Monitor · ADC</div>
 						<div id="monitorPressureValue" class="monitor-value">-</div>
 					</div>
 					<div class="monitor-tile">
-						<div class="monitor-label">Neck 壓力</div>
+						<div class="monitor-label">Neck · ADC</div>
 						<div id="neckPressureValue" class="monitor-value">-</div>
 					</div>
 					<div class="monitor-tile">
-						<div class="monitor-label">Head 壓力</div>
+						<div class="monitor-label">Head · ADC</div>
 						<div id="headPressureValue" class="monitor-value">-</div>
 					</div>
-					<div class="monitor-tile">
-						<div class="monitor-label">Head 高度</div>
-						<div id="headHeightValue" class="monitor-value">目標 - / 目前 -</div>
-					</div>
-					<div class="monitor-tile">
-						<div class="monitor-label">Neck 高度</div>
-						<div id="neckHeightValue" class="monitor-value">目標 - / 目前 -</div>
-					</div>
-					<div class="monitor-tile">
-						<div class="monitor-label">更新時間</div>
-						<div id="monitorUpdateTime" class="monitor-value">-</div>
-					</div>
 				</div>
+				<div class="height-heading"><span>裝置估計高度</span><span class="updated">更新 <time id="monitorUpdateTime">—</time></span></div>
+				<table class="height-table">
+					<thead><tr><th>氣囊</th><th>目前</th><th>目標</th><th>狀態</th></tr></thead>
+					<tbody>
+						<tr><th scope="row">頭部</th><td id="headHeightValue">—</td><td id="headTargetValue">—</td><td id="headHeightState">待回報</td></tr>
+						<tr><th scope="row">頸部</th><td id="neckHeightValue">—</td><td id="neckTargetValue">—</td><td id="neckHeightState">待回報</td></tr>
+					</tbody>
+				</table>
 				<div id="heightPressureLog" class="monitor-log"></div>
 				<div class="scroll-options">
 					<label><input type="radio" name="monitorScrollControl" value="auto" checked> 自動滾動</label>
@@ -395,48 +454,14 @@ https://fustyles.github.io/webduino/WebSerial.html
 				<button id="monitorClearLog" type="button" class="full">清空監測紀錄</button>
 			</section>
 
-			<section id="experimentHub" class="panel-card experiment-hub-card" aria-labelledby="experimentHubHeading">
-				<div class="accordion-header">
-					<h2 id="experimentHubHeading">實驗專區</h2>
-					<button id="experimentAccordionToggle" type="button" class="accordion-toggle" aria-expanded="false" aria-controls="experimentAccordionBody">展開</button>
-				</div>
-				<div id="experimentAccordionBody" class="accordion-body is-collapsed">
-					<div class="experiment-navigation" role="group" aria-label="切換實驗">
-						<button id="experimentPrev" type="button" aria-label="上一個實驗" disabled>‹</button>
-						<span id="experimentCounter" aria-live="polite" aria-atomic="true">實驗 01 / 09</span>
-						<button id="experimentNext" type="button" aria-label="下一個實驗">›</button>
-					</div>
-					<h3 id="experimentTitle" class="experiment-title">Experiment 01</h3>
-					<div class="form-group experiment-select-row">
-						<label for="experimentSelect">實驗選擇</label>
-						<select id="experimentSelect"></select>
-					</div>
-					<div class="experiment-status-row">
-						<span>實驗狀態</span>
-						<span id="experimentStatus" class="pill pill-pending" role="status">尚未開始</span>
-					</div>
-					<section id="experimentContent" class="experiment-content" aria-labelledby="experimentContentHeading">
-						<h3 id="experimentContentHeading" class="experiment-content-heading">實驗操作</h3>
-						<div id="experimentView"></div>
-					</section>
-					<p id="experimentHint" class="experiment-hint">此實驗的操作流程尚未設定，暫無法開始。</p>
-					<div class="button-row experiment-controls">
-						<button id="experimentStart" type="button" class="primary" aria-describedby="experimentHint" disabled>開始實驗</button>
-						<button id="experimentFinish" type="button" disabled>結束實驗</button>
-						<button id="experimentExport" type="button" disabled hidden>匯出 CSV＋線圖</button>
-						<button id="experimentRetry" type="button" aria-describedby="experimentHint" disabled hidden>重新測試本輪</button>
-					</div>
-				</div>
-			</section>
-
-			<section class="panel-card message-log-card">
-				<h2>訊息紀錄</h2>
+			<section id="messageLog" class="panel-card message-log-card">
+				<h2><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 9l3 3-3 3m5 0h3"/></svg>訊息紀錄</h2>
 				<div id="serial_status"></div>
 				<div class="scroll-options">
 					<label><input type="radio" name="scrollControl" value="auto" checked> 自動滾動</label>
 					<label><input type="radio" name="scrollControl" value="fixed"> 固定滾動</label>
 				</div>
-				<button id="serial_clearText" class="full">Clear Text</button>
+				<button id="serial_clearText" class="full">清空訊息</button>
 			</section>
 		</aside>
 
@@ -449,66 +474,62 @@ https://fustyles.github.io/webduino/WebSerial.html
 			title="拖曳調整左右欄位寬度"></div>
 
 		<aside class="chart-sidebar" aria-label="線圖監測側欄">
-		<section id="chartPanel" class="right-panel chart-monitor-panel">
+		<section id="chartPanel" data-empty="true" class="right-panel chart-monitor-panel">
 			<div class="chart-panel-header">
 				<div class="chart-title-row">
-					<h2>線圖監測</h2>
+					<h2><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M2 13h5l3-10 4 18 3-11 2 3h3"/></svg>三氣囊壓力</h2>
 					<div class="chart-title-actions">
-						<span id="chartPanelStateBadge" class="pill pill-ok">展開中</span>
+						<span class="updated"><span id="pressureFreshness">尚無資料</span> <time id="chartSummaryTime"></time></span>
 						<button id="chartPanelInfoToggle" type="button" class="chart-panel-info-toggle" aria-expanded="true" aria-controls="chartPanelInfo">收合資訊</button>
 					</div>
 				</div>
 				<div class="chart-panel-info-scroll" aria-label="線圖監測數值資訊">
 					<div id="chartPanelInfo" class="chart-panel-info">
-						<div class="chart-scale-controls">
-							<label for="yAxisMax">Y軸最大值</label>
-							<input type="number" id="yAxisMax" value="9000000">
-							<label for="yAxisMin">Y軸最小值</label>
-							<input type="number" id="yAxisMin" value="80000">
-							<button id="updateChart" type="button">更新圖表</button>
-						</div>
 						<div class="chart-summary-grid" aria-live="polite">
-							<div><span>Monitor</span><strong id="chartSummaryMonitor">-</strong></div>
-							<div><span>Neck</span><strong id="chartSummaryNeck">-</strong></div>
-							<div><span>Head</span><strong id="chartSummaryHead">-</strong></div>
-							<div><span>last5</span><strong id="chartSummaryLast5">-</strong></div>
-							<div><span>prev5</span><strong id="chartSummaryPrev5">-</strong></div>
-							<div><span>Diff</span><strong id="chartSummaryDiff">-</strong></div>
-							<div><span>更新</span><strong id="chartSummaryTime">-</strong></div>
+							<div><span>監測 <small>Monitor</small> <small class="adc-unit">ADC</small></span><strong id="chartSummaryMonitor">-</strong></div>
+							<div><span>頸部 <small>Neck</small> <small class="adc-unit">ADC</small></span><strong id="chartSummaryNeck">-</strong></div>
+							<div><span>頭部 <small>Head</small> <small class="adc-unit">ADC</small></span><strong id="chartSummaryHead">-</strong></div>
 						</div>
 					</div>
 				</div>
 				<div class="chart-panel-actions">
-					<button id="chartModePressure" type="button" class="primary">只看壓力</button>
-					<button id="chartModeAll" type="button">完整線圖</button>
-					<button id="chartModeSummary" type="button">只看摘要</button>
-					<button id="chartPanelToggle" type="button" aria-expanded="true" aria-controls="chartPanelBody">收合線圖</button>
+					<div class="switch-set">
+						<button id="chartModePressure" type="button" class="primary">壓力線圖</button>
+						<button id="chartModeSummary" type="button">只看摘要</button>
+					</div>
+					<div class="switch-set" role="group" aria-label="壓力顯示單位">
+						<button type="button" data-pressure-unit="adc" aria-pressed="true">ADC</button>
+						<button type="button" data-pressure-unit="kpa" aria-pressed="false">kPa</button>
+					</div>
+					<details class="chart-settings">
+						<summary>圖表設定</summary>
+						<div class="chart-scale-controls">
+							<label for="yAxisMin">Y 軸最小值</label>
+							<input type="number" id="yAxisMin" value="80000">
+							<label for="yAxisMax">最大值</label>
+							<input type="number" id="yAxisMax" value="9000000">
+							<button id="updateChart" type="button">更新圖表</button>
+						</div>
+						<div class="chart-title-actions">
+							<span id="chartPanelStateBadge" class="pill pill-ok">展開中</span>
+							<button id="chartPanelToggle" type="button" aria-expanded="true" aria-controls="chartPanelBody">收合線圖</button>
+						</div>
+					</details>
 				</div>
 			</div>
 			<div id="chartPanelBody" class="chart-panel-body">
 				<details id="pressureChartSection" class="chart-section" open>
 					<summary>
-						<span>壓力線圖</span>
-						<span>Monitor / Neck / Head</span>
+						<span>壓力變化</span>
+						<span class="adc-unit">ADC</span>
 					</summary>
-					<div class="chart-card large"><canvas id="pressureChart"></canvas></div>
-				</details>
-				<details id="averageChartSection" class="chart-section">
-					<summary>
-						<span>平均值線圖</span>
-						<span>last5 / prev5</span>
-					</summary>
-					<div class="chart-card"><canvas id="averChart"></canvas></div>
-				</details>
-				<details id="diffChartSection" class="chart-section">
-					<summary>
-						<span>差值線圖</span>
-						<span>Diff</span>
-					</summary>
-					<div class="chart-card"><canvas id="diffChart"></canvas></div>
+					<div class="chart-card large"><canvas id="pressureChart" aria-label="三氣囊壓力隨時間變化"></canvas>
+						<div class="pressure-empty"><img src="./pressure-standby.svg" alt="">
+							<strong>等待裝置連線</strong><span>連接 BLE 後，將顯示三個氣囊的即時壓力。</span>
+						</div></div>
 				</details>
 			</div>
-			<div class="hidden-canvas">
+			<div class="hidden-canvas" hidden>
 				<canvas id="prev5Chart"></canvas>
 				<canvas id="stateChart"></canvas>
 				<canvas id="onoffChart"></canvas>
@@ -521,6 +542,7 @@ https://fustyles.github.io/webduino/WebSerial.html
 
 	<div id="modal" class="modal">
 		<div class="modal-content">
+			<p class="local-feedback" role="status"></p>
 			<div id="screen1" class="screen">
 				<h1>生物力學調整模式</h1>
 				<p>1.頸椎狀態</p>
@@ -546,7 +568,7 @@ https://fustyles.github.io/webduino/WebSerial.html
 			<div id="screen2" class="screen" style="display:none;">
 				<h1>生物力學調整模式</h1>
 				<p>2.仰躺高度微調</p>
-				<div id="imagePlaceholder" style="width: 100%; height: 100px; background-color: #ddd; margin-bottom: 20px; object-fit: contain;">
+				<div id="imagePlaceholder" class="calib-image-box">
 					<img src="../Images/s.png" style="height: 100%">
 				</div>
 				<div>
@@ -572,7 +594,7 @@ https://fustyles.github.io/webduino/WebSerial.html
 			<div id="screen3" class="screen" style="display:none;">
 				<h1>生物力學調整模式</h1>
 				<p>3.側躺高度微調</p>
-				<div id="imagePlaceholder3" style="width: 100%; height: 100px; background-color: #ddd; margin-bottom: 20px; object-fit: contain;">
+				<div id="imagePlaceholder3" class="calib-image-box">
 					<img src="../Images/l.png" style="height: 100%">
 				</div>
 				<div>
@@ -600,6 +622,7 @@ https://fustyles.github.io/webduino/WebSerial.html
 
 	<div id="calibModal" class="modal">
 		<div class="modal-content">
+			<p class="local-feedback" role="status"></p>
 			<div id="calibMenuScreen" class="screen">
 				<h1>初始校正流程</h1>
 				<p>先選擇頸椎狀態，再進入仰躺或側躺初始校正。</p>
@@ -951,6 +974,7 @@ https://fustyles.github.io/webduino/WebSerial.html
 					<div class="info-block pose-model-result">
 						<div class="info-title">無歷史</div>
 						<div class="pose-model-group" data-pose-model="static-group">—</div>
+						<div class="model-confidence" data-confidence="static" hidden></div>
 						<div class="pose-model-status" data-pose-model="static-status">尚未開始</div>
 						<div class="kv">
 							<span>Group1 機率</span>
@@ -964,6 +988,7 @@ https://fustyles.github.io/webduino/WebSerial.html
 					<div class="info-block pose-model-result">
 						<div class="info-title">有歷史</div>
 						<div class="pose-model-group" data-pose-model="history-group">—</div>
+						<div class="model-confidence" data-confidence="history" hidden></div>
 						<div class="pose-model-status" data-pose-model="history-status">尚未開始</div>
 						<div class="kv">
 							<span>Group1 機率</span>
@@ -1004,7 +1029,7 @@ https://fustyles.github.io/webduino/WebSerial.html
 				<details class="pressure-notes">
 					<summary>曲線與匯出說明</summary>
 					<div class="pressure-detail-body">
-						<p id="pressureChartDescription" class="pressure-field-hint">橫軸為裝置第 1～35 秒（位置 0～34），縱軸為 ADC；曲線為 Monitor、Neck、Head。切換條件會顯示該條件的上輪曲線，沒有紀錄時顯示空圖；其他條件的結果仍暫存在本頁。</p>
+						<p id="pressureChartDescription" class="pressure-field-hint">橫軸為裝置第 1～35 秒（位置 0～34），縱軸為 ADC；曲線為 Monitor、Neck、Head。切換條件會顯示該條件的上輪曲線，沒有紀錄時顯示提示；其他條件的結果仍暫存在本頁。</p>
 						<p class="pressure-field-hint">同一受測者重新校正後，先前完成並儲存的進度保留；後續記錄使用新基準，每輪 CSV 的 notes 保存當時兩組校正基準。要重測請先儲存舊結果，選擇該條件後按「重新測試本輪」，重新確認姿勢、高度與辨識準備，再按「開始記錄」。只清空所選條件；其他條件保留。受測者編號或基本資料不同時，不沿用原完成進度。</p>
 						<p class="pressure-field-hint">「匯出 CSV＋線圖」會下載同名的 CSV 與 PNG；CSV 的 event_type 區分壓力與分類事件，兩者各保留自己的接收時間，請確認兩個檔案都已保存。各條件只保留最後一輪於本頁記憶體，離開或重新整理會遺失；瀏覽器若詢問多個檔案下載，請允許。</p>
 					</div>
@@ -1012,6 +1037,156 @@ https://fustyles.github.io/webduino/WebSerial.html
 			</section>
 		</div>
 	</template>
+
+    <template id="turningExperimentTemplate">
+        <link rel="stylesheet" href="./preview-05.css?v=studio">
+        <link rel="stylesheet" href="./turning-experiment.css?v=studio">
+        <div class="turning-screen">
+            <header class="toolbar">
+                <div class="identity"><strong>iPillow</strong><span>實驗 05</span></div>
+                <div class="tools">
+                    <span id="ip-ble"></span>
+                    <button id="ip-full">展開工作區</button>
+                    <button id="ip-sound" aria-pressed="false">提示音</button>
+                    <div role="group" class="segment" aria-label="外觀">
+                        <button data-mode="light" aria-pressed="true"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19"/></svg>淺色</button>
+                        <button data-mode="dark" aria-pressed="false"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></svg>深色</button>
+                    </div>
+                </div>
+            </header>
+            <div class="layout">
+                <aside aria-label="實驗設定">
+                    <section>
+                        <div class="line"><h2><label for="comfortSubject">受試者</label></h2><span id="ip-subject"></span></div>
+                        <div class="line"><span id="ip-calstate"></span><button class="link" id="ip-expand" aria-controls="ip-cal">查看校正</button></div>
+                    </section>
+                    <div id="ip-config">
+                        <section>
+                            <div class="line"><h2>固定枕高</h2><span id="ip-hdetail"></span></div>
+                            <div class="segment" id="ip-tabs" role="group" aria-label="切換枕高">
+                                <button data-h="1">姿勢一高度</button><button data-h="5">姿勢五高度</button>
+                            </div>
+                            <div class="heights"><span>頭部 <b id="ip-headcm"></b></span><span>頸部 <b id="ip-neckcm"></b></span></div>
+                            <div id="ip-switch" hidden>
+                                <p id="ip-hnote" role="status"></p>
+                                <div class="actions"><button id="ip-apply">確認已離枕，抽乾並復位</button><button id="ip-dismiss" class="danger">停止抽乾／充氣</button></div>
+                            </div>
+                        </section>
+                        <section>
+                            <div class="line"><h2>睡姿組合</h2><small id="ip-hcount"></small></div>
+                            <div id="ip-pairs" role="group" aria-label="起始睡姿至結束睡姿"></div>
+                        </section>
+                    </div>
+                    <section>
+                        <div class="line"><h2>實驗進度</h2><span id="ip-progress-label"></span></div>
+                        <progress id="ip-progress" max="8" value="0" aria-label="已完成條件"></progress>
+                        <div class="line"><small>姿勢一高度</small><span id="ip-count1"></span></div>
+                        <div class="line"><small>姿勢五高度</small><span id="ip-count5"></span></div>
+                    </section>
+
+                </aside>
+                <main>
+                    <div class="workspace">
+                        <h1>頻繁翻身與穩定判定</h1>
+                        <p id="ip-message" role="status"></p>
+                        <section id="ip-cal">
+                            <div class="line"><h2>受試者與校正</h2><button id="ip-reset">重新建立校正</button></div>
+                        </section>
+
+                        <div id="ip-work">
+                            <div class="trial-info">
+                                <span id="ip-condition"></span><span id="ip-attempt"></span><span id="ip-state" role="status"></span>
+                            </div>
+                            <ol id="ip-stages" aria-label="本輪階段">
+                                <li>前段躺穩</li><li>自然翻身</li><li>後段躺穩</li>
+                            </ol>
+                            <section class="operation" aria-label="本輪操作">
+                                <div class="timer">
+                                    <div class="line"><span id="ip-clocklabel">分類計入時間</span><small id="ip-total"></small></div>
+                                    <div class="clock" id="ip-clock" role="timer">00:00</div>
+                                    <progress id="ip-dial" max="30" value="0" aria-label="本段計入秒數"></progress>
+                                    <div class="line timing"><span id="ip-credit"></span><span id="ip-target"></span></div>
+                                    <small id="ip-gap"></small>
+                                </div>
+                                <div class="instructions">
+                                    <div id="ip-truth"></div>
+                                    <h2 id="ip-prompt" aria-live="polite"></h2>
+                                    <p id="ip-note"></p>
+                                    <div class="actions">
+                                        <button id="ip-main" class="primary"><span id="ip-mainlabel"></span></button>
+                                        <button id="ip-side" hidden></button>
+                                    </div>
+                                </div>
+                            </section>
+                            <div class="events"><span id="ip-on"></span><span id="ip-off"></span></div>
+                            <section class="telemetry">
+                                <div class="line"><h2>即時分類</h2><small>群組 1 · 姿勢一、二　群組 2 · 姿勢三、四、五</small></div>
+                                <div class="models">
+                                    <div><span>無歷史模型</span><b id="ip-static"></b><span id="ip-sp"></span><div class="model-confidence" id="ip-sp-confidence" hidden></div></div>
+                                    <div><span>有歷史模型</span><b id="ip-history"></b><span id="ip-hp"></span><div class="model-confidence" id="ip-hp-confidence" hidden></div></div>
+                                </div>
+                                <div class="pressures" role="group" aria-label="即時壓力">
+                                    <div>監測壓力<b id="ip-m"></b></div>
+                                    <div>頸部壓力<b id="ip-n"></b></div>
+                                    <div>頭部壓力<b id="ip-h"></b></div>
+                                </div>
+                            </section>
+                        </div>
+                        <section id="ip-pressure" aria-labelledby="ip-pressure-title" hidden>
+                            <div class="line">
+                                <h2 id="ip-pressure-title">三氣囊壓力</h2>
+                                <small id="ip-pressure-status" role="status"></small>
+                                <div class="segment" role="group" aria-label="壓力線圖單位">
+                                    <button type="button" data-unit="kpa" aria-pressed="true">kPa</button>
+                                    <button type="button" data-unit="adc" aria-pressed="false">ADC</button>
+                                </div>
+                            </div>
+                            <div class="pressure-body">
+                                <div class="pressure-plot">
+                                    <canvas id="ip-pressure-chart" role="img" aria-label="最近 60 秒的三氣囊壓力線圖"></canvas>
+                                    <div id="ip-plot-empty" hidden></div>
+                                </div>
+                                <div class="pressure-readings" role="group" aria-label="三氣囊即時讀值">
+                                    <span>氣囊</span><span>ADC</span><span>kPa</span>
+                                    <span class="channel monitor">監測</span><b id="ip-m-adc"></b><b id="ip-m-kpa"></b>
+                                    <span class="channel neck">頸部</span><b id="ip-n-adc"></b><b id="ip-n-kpa"></b>
+                                    <span class="channel head">頭部</span><b id="ip-h-adc"></b><b id="ip-h-kpa"></b>
+                                </div>
+                            </div>
+                        </section>
+                        <section class="records">
+                            <div class="line"><h2>逐輪紀錄</h2><span id="ip-count"></span></div>
+                            <div class="folder"><span>儲存位置</span><b id="ip-saveplace"></b></div>
+                            <div class="filename"><span>本輪檔名</span><b id="ip-nextname"></b></div>
+                            <table id="ip-table" hidden>
+                                <caption>各輪耗時與結果</caption>
+                                <thead><tr><th>CSV 檔案</th><th>前段</th><th>翻身</th><th>後段</th><th>狀態</th><th>操作</th></tr></thead>
+                                <tbody id="ip-files"></tbody>
+                            </table>
+                            <div id="ip-preview" hidden>
+                                <div class="line"><b id="ip-csvname"></b><div class="actions"><button id="ip-select">全選 CSV</button><button id="ip-close">收合</button></div></div>
+                                <p id="ip-csvmeta"></p>
+                                <textarea id="ip-text" rows="7" aria-label="本輪 CSV 內容" readonly wrap="off"></textarea>
+                            </div>
+                            <div class="record-foot">
+                                <small>每輪獨立寫入 CSV。重做會建立新檔。</small>
+                                <details>
+                                    <summary>CSV 欄位說明</summary>
+                                    <dl>
+                                        <dt>經過秒數</dt><dd>從本輪開始記錄算起，保留到毫秒。</dd>
+                                        <dt>紀錄類型</dt><dd>操作事件、壓力、等待分類、收到分類或沿用結果。turning_start 至 turning_end 為翻身時段。</dd>
+                                        <dt>實際睡姿</dt><dd>操作者確認的姿勢 1 或 5，翻身期間留空。</dd>
+                                        <dt>壓力（6 欄）</dt><dd>監測、頸部、頭部的原始 ADC 與換算後的 kPa。</dd>
+                                        <dt>模型（2 欄）</dt><dd>無歷史及有歷史模型的群組。1 代表姿勢一、二，2 代表姿勢三、四、五。carried_forward 標出沿用前一秒的模型。</dd>
+                                    </dl>
+                                </details>
+                            </div>
+                        </section>
+                    </div>
+                </main>
+            </div>
+        </div>
+    </template>
 
 	<template id="comfortExperimentTemplate">
 		<div class="comfort-experiment">
@@ -1096,19 +1271,23 @@ https://fustyles.github.io/webduino/WebSerial.html
 	</template>
 
 	<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+	<script src="./pressure-theme.js"></script>
 
 	<script src="./pressure-recorder.js"></script>
 	<script src="./pressure-experiment.js"></script>
-	<script src="./comfort-experiment.js"></script>
-	<script src="./pose-model.js"></script>
+	<script src="./comfort-experiment.js?v=exp05"></script>
+	<script src="./pose-model.js?v=studio"></script>
 	<script src="./rapid-results.js?v=20261210-hold20"></script>
-	<script src="./rapid-experiment.js?v=20261210-hold20"></script>
+	<script src="./rapid-experiment.js?v=studio"></script>
+	<script src="./turning-recorder.js"></script>
+	<script src="./turning-experiment.js?v=studio"></script>
 	<script src="./occupancy-recorder.js"></script>
 	<script src="./occupancy-results.js"></script>
 	<script src="./occupancy-experiment.js"></script>
-	<script src="./experiment-hub.js"></script>
-	<script src="./experiment-height-control.js"></script>
-	<script src="./app.js"></script>
+	<script src="./experiment-hub.js?v=monitor"></script>
+	<script src="./experiment-height-control.js?v=monitor"></script>
+	<script src="./app.js?v=studio"></script>
+	<script src="./workspace.js?v=studio"></script>
 </body>
 
 </html>

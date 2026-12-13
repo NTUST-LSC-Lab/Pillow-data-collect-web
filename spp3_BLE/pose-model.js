@@ -41,12 +41,33 @@ function parseDualPoseDiagnostic(line) {
     return { session: Number(a[3]), sequence: Number(a[4]), reason: a[5], line: a.join(',') };
 }
 
+// The firmware classifies two groups, not the individual poses inside each group.
+function renderModelConfidence(target, model, held = false) {
+    if (!target) return;
+    const first = model?.group === 'GROUP1';
+    const probability = first ? model.p1 : model?.group === 'GROUP2' ? model.p2 : null;
+    target.hidden = !Number.isFinite(probability);
+    if (target.hidden) {
+        target.replaceChildren();
+        return;
+    }
+    if (!target.childElementCount) {
+        target.innerHTML = '<span></span><strong></strong><progress max="1" aria-label="辨識群組信心分數"></progress>';
+    }
+    target.dataset.held = String(!!held);
+    target.querySelector('span').textContent = first ? '姿勢一、二' : '姿勢三、四、五';
+    target.querySelector('strong').textContent = (probability * 100).toFixed(1) + '%';
+    target.querySelector('progress').value = probability;
+}
+
 function createPoseModelPanel(root, now = () => performance.now(), options = {}) {
     let latest = null, receivedMs = null;
     let previousValid = {};
     const set = (name, text) => { const node = root.querySelector(`[data-pose-model="${name}"]`); if (node) node.textContent = text; };
+    const confidence = prefix => root.querySelector(`[data-confidence="${prefix}"]`);
     function blank(status) {
         for (const prefix of ['static','history']) {
+            renderModelConfidence(confidence(prefix), null);
             set(`${prefix}-group`, '—'); set(`${prefix}-p1`, '—'); set(`${prefix}-p2`, '—'); set(`${prefix}-status`, status);
         }
     }
@@ -68,6 +89,7 @@ function createPoseModelPanel(root, now = () => performance.now(), options = {})
             if (options.holdInvalid && model.status === 'OK') previousValid[prefix] = { model, sequence: result.sequence };
             const held = options.holdInvalid && model.status === 'INVALID' ? previousValid[prefix] : null;
             const displayed = held ? held.model : model;
+            renderModelConfidence(confidence(prefix), displayed, held);
             set(`${prefix}-group`, displayed.group === 'GROUP1' ? 'Group1' : displayed.group === 'GROUP2' ? 'Group2' : '—');
             set(`${prefix}-p1`, displayed.p1 === null ? '—' : `${(displayed.p1 * 100).toFixed(2)}%`);
             set(`${prefix}-p2`, displayed.p2 === null ? '—' : `${(displayed.p2 * 100).toFixed(2)}%`);

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>實驗 05 · 頻繁翻身與穩定判定 · iPillow 模擬</title>
+    <link rel="icon" href="ipillow.svg">
+    <link rel="stylesheet" href="preview-05.css?v=studio">
+    <script defer src="preview-05.js?v=studio"></script>
+</head>
+<body id="turnlab">
+    <header class="toolbar">
+        <div class="identity"><strong>iPillow</strong><span>實驗 05</span></div>
+        <div class="tools">
+            <label>模擬倍率
+                <select id="ip-speed"><option value="10">10×</option><option value="1">1×</option></select>
+            </label>
+            <button id="ip-sound" aria-pressed="false">提示音</button>
+            <div role="group" class="segment" aria-label="外觀">
+                <button data-mode="light" aria-pressed="true">淺色</button>
+                <button data-mode="dark" aria-pressed="false">深色</button>
+            </div>
+        </div>
+    </header>
+    <div class="layout">
+        <aside aria-label="實驗設定">
+            <section>
+                <div class="line"><h2><label for="ip-user">受試者</label></h2><select id="ip-user"></select></div>
+                <div class="line"><span id="ip-calstate"></span><button class="link" id="ip-expand" aria-controls="ip-cal">查看校正</button></div>
+            </section>
+            <div id="ip-config">
+                <section>
+                    <div class="line"><h2>固定枕高</h2><span id="ip-hdetail"></span></div>
+                    <div class="segment" id="ip-tabs" role="group" aria-label="切換枕高">
+                        <button data-h="1">姿勢一高度</button><button data-h="5">姿勢五高度</button>
+                    </div>
+                    <div class="heights"><span>頭部 <b id="ip-headcm"></b></span><span>頸部 <b id="ip-neckcm"></b></span></div>
+                    <div id="ip-switch" hidden>
+                        <p id="ip-hnote" role="status"></p>
+                        <div class="actions"><button id="ip-apply">已離枕，抽乾並設定</button><button id="ip-dismiss">取消</button></div>
+                    </div>
+                </section>
+                <section>
+                    <div class="line"><h2>睡姿組合</h2><small id="ip-hcount"></small></div>
+                    <div id="ip-pairs" role="group" aria-label="起始睡姿至結束睡姿"></div>
+                </section>
+            </div>
+            <section>
+                <div class="line"><h2>實驗進度</h2><span id="ip-progress-label"></span></div>
+                <progress id="ip-progress" max="8" value="0" aria-label="已完成條件"></progress>
+                <div class="line"><small>姿勢一高度</small><span id="ip-count1"></span></div>
+                <div class="line"><small>姿勢五高度</small><span id="ip-count5"></span></div>
+            </section>
+            <section class="simulation">
+                <label for="ip-case">模擬分類情境</label>
+                <select id="ip-case">
+                    <option value="2">缺前 2 秒及第 10 秒</option>
+                    <option value="0">每秒都有結果</option>
+                    <option value="1">缺第 1 秒</option>
+                    <option value="history">僅有歷史模型缺值</option>
+                </select>
+                <label class="check"><input type="checkbox" id="ip-fail">模擬儲存失敗</label>
+                <small>模擬資料・未連接 ESP32</small>
+            </section>
+        </aside>
+        <main>
+            <div class="workspace">
+                <h1>頻繁翻身與穩定判定</h1>
+                <section id="ip-cal" hidden>
+                    <h2>兩姿勢校正</h2>
+                    <div id="ip-anchors"></div>
+                    <div class="line cal-foot">
+                        <span id="ip-calnote" role="status"></span>
+                        <div class="actions"><button id="ip-cancelcal">取消</button><button class="primary" id="ip-savecal">儲存校正總覽</button></div>
+                    </div>
+                </section>
+                <p id="ip-unset" hidden>請先完成姿勢一與姿勢五的校正。</p>
+                <div id="ip-work">
+                    <div class="trial-info">
+                        <span id="ip-condition"></span><span id="ip-attempt"></span><span id="ip-state" role="status"></span>
+                    </div>
+                    <ol id="ip-stages" aria-label="本輪階段">
+                        <li>前段躺穩</li><li>自然翻身</li><li>後段躺穩</li>
+                    </ol>
+                    <section class="operation" aria-label="本輪操作">
+                        <div class="timer">
+                            <div class="line"><span id="ip-clocklabel">分類計入時間</span><small id="ip-total"></small></div>
+                            <div class="clock" id="ip-clock" role="timer">00:00</div>
+                            <progress id="ip-dial" max="30" value="0" aria-label="本段計入秒數"></progress>
+                            <div class="line timing"><span id="ip-credit"></span><span id="ip-target"></span></div>
+                            <small id="ip-gap"></small>
+                        </div>
+                        <div class="instructions">
+                            <div id="ip-truth"></div>
+                            <h2 id="ip-prompt" aria-live="polite"></h2>
+                            <p id="ip-note"></p>
+                            <div class="actions">
+                                <button id="ip-main" class="primary"><span id="ip-mainlabel"></span></button>
+                                <button id="ip-side" hidden></button>
+                            </div>
+                        </div>
+                    </section>
+                    <div class="events"><span id="ip-on"></span><span id="ip-off"></span></div>
+                    <section class="telemetry">
+                        <h2>即時分類</h2>
+                        <div class="models">
+                            <div><span>無歷史模型</span><b id="ip-static"></b><span id="ip-sp"></span><progress aria-label="模擬信心分數" id="ip-sp-confidence" max="1" hidden></progress></div>
+                            <div><span>有歷史模型</span><b id="ip-history"></b><span id="ip-hp"></span><progress aria-label="模擬信心分數" id="ip-hp-confidence" max="1" hidden></progress></div>
+                        </div>
+                        <div class="pressures" role="group" aria-label="即時壓力">
+                            <div>監測壓力<b id="ip-m"></b></div>
+                            <div>頸部壓力<b id="ip-n"></b></div>
+                            <div>頭部壓力<b id="ip-h"></b></div>
+                        </div>
+                    </section>
+                </div>
+                <section class="records">
+                    <div class="line"><h2>逐輪紀錄</h2><span id="ip-count"></span></div>
+                    <div class="folder"><span>模擬路徑</span><b id="ip-saveplace"></b></div>
+                    <div class="filename"><span>本輪檔名</span><b id="ip-nextname"></b></div>
+                    <table id="ip-table" hidden>
+                        <caption>各輪耗時與模擬資料</caption>
+                        <thead><tr><th>CSV 檔案</th><th>前段</th><th>翻身</th><th>後段</th><th>狀態</th><th>操作</th></tr></thead>
+                        <tbody id="ip-files"></tbody>
+                    </table>
+                    <div id="ip-preview" hidden>
+                        <div class="line"><b id="ip-csvname"></b><div class="actions"><button id="ip-select">全選 CSV</button><button id="ip-close">收合</button></div></div>
+                        <p id="ip-csvmeta"></p>
+                        <textarea id="ip-text" rows="7" aria-label="本輪 CSV 內容" readonly wrap="off"></textarea>
+                    </div>
+                    <div class="record-foot">
+                        <small>每輪獨立暫存。重新整理前請下載要保留的模擬 CSV。</small>
+                        <details>
+                            <summary>CSV 欄位說明</summary>
+                            <dl>
+                                <dt>經過秒數</dt><dd>從本輪開始記錄算起，保留到毫秒。</dd>
+                                <dt>紀錄類型</dt><dd>操作事件、壓力、等待分類、收到分類或沿用結果。turning_start 至 turning_end 為翻身時段。</dd>
+                                <dt>實際睡姿</dt><dd>操作者確認的姿勢 1 或 5，翻身期間留空。</dd>
+                                <dt>壓力（6 欄）</dt><dd>監測、頸部、頭部的原始 ADC 與換算後的 kPa。</dd>
+                                <dt>模型（2 欄）</dt><dd>無歷史及有歷史模型的群組。1 代表姿勢一、二，2 代表姿勢三、四、五。carried_forward 標出沿用前一秒的模型。</dd>
+                            </dl>
+                        </details>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+</body>
+</html>
